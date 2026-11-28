@@ -35,8 +35,11 @@ def request(base, service, points, **options):
     url = f"{base}/{service}/v1/foot/{points}"
     if options:
         url += "?" + urlencode(options, safe=";")
-    with urlopen(url, timeout=5) as response:
-        data = json.load(response)
+    try:
+        with urlopen(url, timeout=5) as response:
+            data = json.load(response)
+    except HTTPError as error:
+        raise AssertionError((url, error.code, error.read().decode(errors="replace"))) from error
     assert data["code"] == "Ok", (url, data)
     return data
 
@@ -127,12 +130,16 @@ def run_smoke(tools, runtime):
                          "InvalidQuery")
             assert request(base, "route", coords + ".json", **options)["code"] == "Ok"
             payload = {"coordinates": [[3.0, 45.0], [3.003, 45.0]],
-                       "format": "json", "overview": False, "steps": False}
+                       "format": "json", "overview": "false", "steps": False}
             req = Request(base + "/route/v1/foot", data=json.dumps(payload).encode(),
                           headers={"Content-Type": "application/json"})
-            with urlopen(req, timeout=5) as response:
-                posted = json.load(response)
-            assert posted["code"] == "Ok"
+            try:
+                with urlopen(req, timeout=5) as response:
+                    posted = json.load(response)
+            except HTTPError as error:
+                raise AssertionError((payload, error.code,
+                                      error.read().decode(errors="replace"))) from error
+            assert posted["code"] == "Ok", posted
             assert posted["routes"][0]["weight"] == probe["routes"][0]["weight"]
             payload["format"] = "flatbuffers"
             req = Request(base + "/route/v1/foot", data=json.dumps(payload).encode(),
@@ -141,10 +148,15 @@ def run_smoke(tools, runtime):
                 with urlopen(req, timeout=5) as response:
                     raise AssertionError("Unsupported binary POST format accepted")
             except HTTPError as error:
-                assert json.load(error)["code"] == "InvalidQuery"
+                data = json.load(error)
+                assert data["code"] == "InvalidQuery", (payload, error.code, data)
             zero = request(base, "route", coords, alternatives=0,
                            overview="false", steps="false")
             assert zero["routes"][0]["weight"] == probe["routes"][0]["weight"]
+        except Exception:
+            print("Router logs:", flush=True)
+            subprocess.run(["docker", "logs", cid], check=False)
+            raise
         finally:
             docker("rm", "-f", cid)
         subprocess.run(["docker", "run", "--rm", "--entrypoint", "sh", runtime,
