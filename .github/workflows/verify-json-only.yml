@@ -1,0 +1,29 @@
+name: Validate JSON-only CH runtime
+
+on:
+  push:
+    branches: ['dudelka/verify-json-only']
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+      - name: Audit removed dependencies
+        shell: bash
+        run: |
+          if git grep -nE 'flatbuffers::|fbresult::|fbresult_generated|FLATBUFFERS|vtzero/|MatchParameters|TileParameters|AlternativePathSearch|max_locations_map_matching' -- include src unit_tests fuzz CMakeLists.txt vcpkg.json; then
+            echo "Removed implementation references remain"
+            exit 1
+          fi
+          python3 -m py_compile scripts/dudelka-smoke.py
+      - name: Build tools
+        run: docker build --platform linux/amd64 -f docker/Dockerfile-debian --build-arg BUILD_CONCURRENCY=2 --target tools -t dudelka-osrm:tools .
+      - name: Build runtime
+        run: docker build --platform linux/amd64 -f docker/Dockerfile-debian --build-arg BUILD_CONCURRENCY=2 --target runtime -t dudelka-osrm:runtime .
+      - name: Check HTTP and image contents
+        run: python3 scripts/dudelka-smoke.py
