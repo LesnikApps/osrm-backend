@@ -1,0 +1,30 @@
+name: Validate CH-only source cleanup
+
+on:
+  push:
+    branches: ['dudelka/verify-ch-only']
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+      - name: Audit deleted implementation dependencies
+        shell: bash
+        run: |
+          if git grep -nE 'DUDELKA_CH_MMAP_ONLY|routing_algorithms::mld::|mld::Algorithm|ProcessMemoryAllocator|SharedMemoryAllocator|WatchingProvider|ImmutableProvider|data_watchdog[.]hpp|storage/shared_memory[.]hpp|storage/shared_monitor[.]hpp|customizer/(customizer|customizer_config|cell_customizer|files|edge_based_graph|shared_cell_metrics|serialization)[.]hpp|PopulateStaticData|PopulateUpdatableData|[.]ch_only' -- include src unit_tests fuzz CMakeLists.txt; then
+            echo "Removed implementation references remain"
+            exit 1
+          fi
+          python3 -m py_compile scripts/dudelka-smoke.py
+          for script in scripts/cucumber_test_matrix.sh scripts/ci/test_cli_parsing.sh scripts/ci/run_benchmarks.sh; do bash -n "$script"; done
+      - name: Build tools
+        run: docker build --platform linux/amd64 -f docker/Dockerfile-debian --build-arg BUILD_CONCURRENCY=2 --target tools -t dudelka-osrm:tools .
+      - name: Build runtime
+        run: docker build --platform linux/amd64 -f docker/Dockerfile-debian --build-arg BUILD_CONCURRENCY=2 --target runtime -t dudelka-osrm:runtime .
+      - name: Check HTTP and image contents
+        run: python3 scripts/dudelka-smoke.py
