@@ -1,0 +1,32 @@
+name: Validate CH mmap runtime
+
+on:
+  push:
+    branches: ['dudelka/verify-ch-mmap']
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check removed service references
+        shell: bash
+        run: |
+          if git grep -nE 'MatchParameters|TileParameters|AlternativePathSearch|HasMapMatching|HasGetTileTurns|InitializeOrClear(Second|Third|MapMatching)ThreadLocalStorage|max_(locations_map_matching|radius_map_matching|alternatives)' -- include src unit_tests fuzz; then
+            echo "Removed service references remain"
+            exit 1
+          fi
+          if git grep -nE 'When I match|alternatives[[:space:]]*\|[[:space:]]*true' -- 'features/*.feature' 'features/**/*.feature'; then
+            echo "Removed feature scenarios remain"
+            exit 1
+          fi
+      - name: Build tools
+        run: docker build --platform linux/amd64 -f docker/Dockerfile-debian --build-arg BUILD_CONCURRENCY=2 --target tools -t dudelka-osrm:tools .
+      - name: Build runtime
+        run: docker build --platform linux/amd64 -f docker/Dockerfile-debian --build-arg BUILD_CONCURRENCY=2 --target runtime -t dudelka-osrm:runtime .
+      - name: Check HTTP and image contents
+        run: python3 scripts/dudelka-smoke.py
