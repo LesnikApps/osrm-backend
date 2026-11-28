@@ -27,7 +27,7 @@ namespace x3 = boost::spirit::x3;
 // Context tag for passing parameters struct through X3 parsing context
 struct params_tag;
 
-// Custom real parser policy: prevents interpreting ".json"/".flatbuffers" as decimal point
+// Custom real parser policy: prevents interpreting ".json" as decimal point
 template <typename T, char... Fmt> struct no_trailing_dot_policy : x3::real_policies<T>
 {
     template <typename Iterator> static bool parse_dot(Iterator &first, Iterator const &last)
@@ -136,8 +136,7 @@ inline const auto snapping_type = []()
 inline const auto format_type = []()
 {
     x3::symbols<engine::api::BaseParameters::OutputFormatType> sym;
-    sym.add(".json", engine::api::BaseParameters::OutputFormatType::JSON)(
-        ".flatbuffers", engine::api::BaseParameters::OutputFormatType::FLATBUFFERS);
+    sym.add(".json", engine::api::BaseParameters::OutputFormatType::JSON);
     return sym;
 }();
 

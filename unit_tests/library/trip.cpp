@@ -4,7 +4,6 @@
 #include "fixture.hpp"
 
 #include "osrm/trip_parameters.hpp"
-#include <engine/api/flatbuffers/fbresult_generated.h>
 
 #include "osrm/coordinate.hpp"
 #include "osrm/json_container.hpp"
@@ -479,119 +478,6 @@ void test_tfse_legal_parameters(bool use_json_only_api)
 }
 BOOST_AUTO_TEST_CASE(test_tfse_legal_parameters_old_api) { test_tfse_legal_parameters(true); }
 BOOST_AUTO_TEST_CASE(test_tfse_legal_parameters_new_api) { test_tfse_legal_parameters(false); }
-
-BOOST_AUTO_TEST_CASE(test_roundtrip_response_fb_serialization)
-{
-    using namespace osrm;
-
-    auto osrm = getOSRM(OSRM_TEST_DATA_DIR "/ch/monaco.osrm");
-    const auto locations = get_locations_in_small_component();
-
-    TripParameters params;
-    params.coordinates.push_back(locations.at(0));
-    params.coordinates.push_back(locations.at(1));
-    params.coordinates.push_back(locations.at(2));
-
-    engine::api::ResultT result = flatbuffers::FlatBufferBuilder();
-    const auto rc = osrm.Trip(params, result);
-    BOOST_CHECK(rc == Status::Ok);
-
-    auto &fb_result = std::get<flatbuffers::FlatBufferBuilder>(result);
-    auto fb = engine::api::fbresult::GetFBResult(fb_result.GetBufferPointer());
-
-    BOOST_CHECK(!fb->error());
-
-    BOOST_CHECK(fb->waypoints() != nullptr);
-    const auto waypoints = fb->waypoints();
-    BOOST_CHECK(waypoints->size() == params.coordinates.size());
-
-    BOOST_CHECK(fb->routes() != nullptr);
-    const auto trips = fb->routes();
-    BOOST_CHECK_EQUAL(trips->size(), 1);
-
-    for (const auto waypoint : *waypoints)
-    {
-        const auto longitude = waypoint->location()->longitude();
-        const auto latitude = waypoint->location()->latitude();
-        BOOST_CHECK(longitude >= -180. && longitude <= 180.);
-        BOOST_CHECK(latitude >= -90. && latitude <= 90.);
-
-        const auto trip = waypoint->trips_index();
-        const auto pos = waypoint->waypoint_index();
-        BOOST_CHECK(trip < trips->size());
-        BOOST_CHECK(pos < waypoints->size());
-    }
-}
-
-BOOST_AUTO_TEST_CASE(test_roundtrip_response_fb_serialization_skip_waypoints)
-{
-    using namespace osrm;
-
-    auto osrm = getOSRM(OSRM_TEST_DATA_DIR "/ch/monaco.osrm");
-    const auto locations = get_locations_in_small_component();
-
-    TripParameters params;
-    params.skip_waypoints = true;
-    params.coordinates.push_back(locations.at(0));
-    params.coordinates.push_back(locations.at(1));
-    params.coordinates.push_back(locations.at(2));
-
-    engine::api::ResultT result = flatbuffers::FlatBufferBuilder();
-    const auto rc = osrm.Trip(params, result);
-    BOOST_CHECK(rc == Status::Ok);
-
-    auto &fb_result = std::get<flatbuffers::FlatBufferBuilder>(result);
-    auto fb = engine::api::fbresult::GetFBResult(fb_result.GetBufferPointer());
-
-    BOOST_CHECK(!fb->error());
-
-    BOOST_CHECK(fb->waypoints() == nullptr);
-}
-
-BOOST_AUTO_TEST_CASE(test_trip_fb_overview_by_legs)
-{
-    using namespace osrm;
-
-    auto osrm = getOSRM(OSRM_TEST_DATA_DIR "/ch/monaco.osrm");
-    const auto locations = get_locations_in_small_component();
-
-    TripParameters params;
-    params.overview = RouteParameters::OverviewType::ByLegs;
-    params.coordinates.push_back(locations.at(0));
-    params.coordinates.push_back(locations.at(1));
-    params.coordinates.push_back(locations.at(2));
-
-    engine::api::ResultT result = flatbuffers::FlatBufferBuilder();
-    const auto rc = osrm.Trip(params, result);
-    BOOST_CHECK(rc == Status::Ok);
-
-    auto &fb_result = std::get<flatbuffers::FlatBufferBuilder>(result);
-    auto fb = engine::api::fbresult::GetFBResult(fb_result.GetBufferPointer());
-
-    BOOST_CHECK(!fb->error());
-
-    BOOST_CHECK(fb->routes() != nullptr);
-    const auto trips = fb->routes();
-    BOOST_REQUIRE_GT(trips->size(), 0);
-
-    for (const auto trip : *trips)
-    {
-        // Route-level geometry should NOT be present
-        BOOST_CHECK(trip->polyline() == nullptr);
-        BOOST_CHECK(trip->coordinates() == nullptr);
-
-        const auto &legs = trip->legs();
-        BOOST_CHECK(legs->size() > 0);
-
-        for (const auto leg : *legs)
-        {
-            // Each leg should have geometry
-            bool has_geometry = (leg->polyline() != nullptr && !leg->polyline()->str().empty()) ||
-                                (leg->coordinates() != nullptr && leg->coordinates()->size() > 0);
-            BOOST_CHECK(has_geometry);
-        }
-    }
-}
 
 BOOST_AUTO_TEST_CASE(test_trip_json_overview_by_legs)
 {

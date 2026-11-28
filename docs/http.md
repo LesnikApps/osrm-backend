@@ -23,7 +23,7 @@ GET /{service}/{version}/{profile}/{coordinates}[.{format}]?option=value&option=
 | `version` | Version of the protocol implemented by the service. `v1` for all OSRM 5.x installations |
 | `profile` | Mode of transportation, is determined statically by the Lua profile that is used to prepare the data using `osrm-extract`. Typically `car`, `bike` or `foot` if using one of the supplied profiles. |
 | `coordinates`| String of format `{longitude},{latitude};{longitude},{latitude}[;{longitude},{latitude} ...]` or `polyline({polyline}) or polyline6({polyline6})`. |
-| `format`| `json` or `flatbuffers`. This parameter is optional and defaults to `json`. |
+| `format`| `json` only (optional; default). |
 
 Passing any `option=value` is optional. `polyline` follows Google's polyline format with precision 5 by default and can be generated using [this package](https://www.npmjs.com/package/polyline).
 
@@ -102,7 +102,7 @@ the body. The JSON keys mirror the URL option names above:
 | `generate_hints` | boolean | |
 | `skip_waypoints` | boolean | |
 | `snapping` | `"default"` / `"any"` | |
-| `format` | `"json"` / `"flatbuffers"` | |
+| `format` | `"json"` only | |
 
 `route` additionally accepts `steps` (bool), `alternatives` (bool or integer), `geometries`,
 `overview`, `continue_straight` (bool or `"default"`), `waypoints` (array of indices), and
@@ -203,7 +203,7 @@ As `waypoints` is a single thing returned by that service, using it with the opt
 - `code` if the request was successful `Ok` otherwise see the service dependent and general status codes.
 - `waypoints`:
   - For a single coordinate, an array of `Waypoint` objects sorted by distance to the input coordinate, exactly as in prior versions. Each object has at least the following additional properties:
-    - `nodes`: Array of OpenStreetMap node ids. Each id is a 64-bit unsigned integer (encoded as a JSON number for the `json` format, and as `ulong` for the `flatbuffers` format).
+    - `nodes`: Array of OpenStreetMap node ids. Each id is a 64-bit unsigned integer (encoded as a JSON number).
   - For two or more coordinates, an array of per-coordinate results, in input order. Each element is either an array of `Waypoint` objects (same shape as the single-coordinate case) or, if that coordinate could not be matched to the street network, an object `{"code": "NoSegment", "message": "Could not find a matching segment for coordinate"}`. The request as a whole still returns `Ok` even if some or all coordinates are unmatched.
 
 `number` applies independently to each coordinate: a request with `number=3` and two coordinates returns up to three matches for *each* coordinate (up to six `Waypoint` objects total across both groups), not three matches total.
@@ -386,7 +386,6 @@ curl 'http://router.project-osrm.org/table/v1/driving/13.388860,52.517037;13.397
 - `destinations` array of `Waypoint` objects describing all destinations in order
 - `fallback_speed_cells` (optional) array of arrays containing `i,j` pairs indicating which cells contain estimated values based on `fallback_speed`.  Will be absent if `fallback_speed` is not used.
 
-In FlatBuffers responses, unreachable duration and distance cells are encoded as `-1.0` instead of JSON's `null`.
 
 In case of error the following `code`s are supported in addition to the general ones:
 
@@ -785,7 +784,7 @@ Annotation of the whole route leg with fine-grained information about each segme
 - `distance`: The distance, in meters, between each pair of coordinates
 - `duration`: The duration between each pair of coordinates, in seconds.  Does not include the duration of any turns.
 - `datasources`: The index of the data source for the speed between each pair of coordinates. `0` is the default profile, other values are supplied via `--segment-speed-file` to `osrm-contract` or `osrm-customize`.  String-like names are in the `metadata.datasource_names` array.
-- `nodes`: Array of OpenStreetMap node ids for each coordinate along the route (excluding the first/last user-supplied coordinates). Each id is a 64-bit unsigned integer (encoded as a JSON number for the `json` format, and as `ulong` for the `flatbuffers` format). Clients consuming flatbuffers should treat these values as 64-bit integers (JS bindings expose them as BigInt).
+- `nodes`: Array of OpenStreetMap node ids for each coordinate along the route (excluding the first/last user-supplied coordinates). Each id is a 64-bit unsigned integer (encoded as a JSON number).
 - `weight`: The weights between each pair of coordinates.  Does not include any turn costs.
 - `speed`: Convenience field, calculation of `distance / duration` rounded to one decimal place
 - `metadata`: Metadata related to other annotations
@@ -1038,190 +1037,3 @@ The object is used to describe the waypoint on a route.
    ]
 }
 ```
-
-## Flatbuffers format
-
-The default response format is `json`, but OSRM supports binary [`flatbuffers`](https://google.github.io/flatbuffers/) format, which
-is much faster in serialization/deserialization, comparing to `json`.
-
-The format itself is described in message descriptors, located at `include/engine/api/flatbuffers` directory. Those descriptors could
-be compiled to provide protocol parsers in Go/Javascript/Typescript/Java/Dart/C#/Python/Lobster/Lua/Rust/PHP/Kotlin. Precompiled
-protocol parser for C++ is supplied with OSRM.
-
-`Flatbuffers` format provides exactly the same data, as `json` format with a slightly different layout, which was optimized to minimize
-in-transfer size.
-
-### Root object
-
-Root object is the only object, available from a 'raw' `flatbuffers` buffer. It can be constructed with a following call:
-
-         auto osrm = osrm::engine::api::fbresult::GetFBResult(some_input_buffer);
-
-**Properties**
-
-- `error`: `bool` Marks response as erroneous. An erroneous response should include the `code` fieldset, all the other fields may not be present.
-- `code`: `Error` Error description object, only present, when `error` is `true`
-- `waypoints`: `[Waypoint]` Array of `Waypoint` objects. Should present for every service call, unless `skip_waypoints` is set to `true`. Table service will put `sources` array here.
-- `waypoints_grouped`: `[WaypointGroup]` Used instead of `waypoints` for Nearest requests with two or more coordinates. One `WaypointGroup` per input coordinate, in input order.
-- `routes`: `[RouteObject]` Array of `RouteObject` objects. May be empty or absent. Should present for Route/Trip/Match services call.
-- `table`: `Table` Table object, may absent. Should be present in case of Table service call.
-
-### Error object
-
-Contains error information.
-
-**Properties**
-
-- `code`: `string` Error code
-- `message`: `string` Detailed error message
-
-### Waypoint object
-
-Almost the same as `json` Waypoint object. The following properties differ:
-
-- `location`: `Position` Same as `json` location field, but different format.
-- `nodes`: `Uint64Pair` Same as `json` nodes field, but different format.
-
-### WaypointGroup object
-
-Used only by the Nearest service for requests with two or more coordinates, in place of the flat `waypoints` field. Represents one input coordinate's result within the batch.
-
-**Properties**
-
-- `matched`: `bool` Whether this coordinate could be matched to the street network.
-- `waypoints`: `[Waypoint]` Present when `matched` is `true`. Array of `Waypoint` objects for this coordinate, sorted by distance.
-- `error`: `Error` Present when `matched` is `false`. Carries `code` (`"NoSegment"`) and a `message`, mirroring the JSON per-coordinate error shape.
-
-### RouteObject object
-
-Almost the same as `json` Route object. The following properties differ:
-
-- `polyline`: `string` Same as `json` geometry.polyline or geometry.polyline6 fields. One field for both formats.
-- `coordinates`: `[Position]` Same as `json` geometry.coordinates field, but different format.
-- `legs`: `[Leg]` Array of `Leg` objects.
-
-### Leg object
-
-Almost the same as `json` Leg object. The following properties differ:
-
-- `annotations`: `Annotation` Same as `json` annotation field, but different format.
-- `steps`: `[Step]` Same as `step` annotation field, but different format.
-
-### Step object
-
-Almost the same as `json` Step object. The following properties differ:
-
-- `polyline`: `string` Same as `json` geometry.polyline or geometry.polyline6 fields. One field for both formats.
-- `coordinates`: `[Position]` Same as `json` geometry.coordinates field, but different format.
-- `maneuver`: `StepManeuver` Same as `json` maneuver field, but different format.
-
-| `type`           | Description                                                                                                                                                                                                                                                                                                                  |
-|------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `Turn`           | a basic turn into the direction of the `modifier`                                                                                                                                                                                                                                                                                |
-| `NewName`        | no turn is taken/possible, but the road name changes. The road can take a turn itself, following `modifier`.                                                                                                                                                                                                                 |
-| `Depart`         | indicates the departure of the leg                                                                                                                                                                                                                                                                                           |
-| `Arrive`         | indicates the destination of the leg                                                                                                                                                                                                                                                                                         |
-| `Merge`          | merge onto a street (e.g. getting on the highway from a ramp, the `modifier specifies the direction of the merge`)                                                                                                                                                                                                           |
-| `OnRamp`         | take a ramp to enter a highway (direction given my `modifier`)                                                                                                                                                                                                                                                               |
-| `OffRamp`        | take a ramp to exit a highway (direction given my `modifier`)                                                                                                                                                                                                                                                                |
-| `Fork`           | take the left/right side at a fork depending on `modifier`                                                                                                                                                                                                                                                                   |
-| `EndOfRoad`      | road ends in a T intersection turn in direction of `modifier`                                                                                                                                                                                                                                                                |
-| `Continue`       | Turn in direction of `modifier` to stay on the same road                                                                                                                                                                                                                                                                     |
-| `Roundabout`     | traverse a roundabout. The optional `exit` property gives the exit number. The modifier specifies the direction of entering the roundabout. |
-| `Rotary`         | a traffic circle. While very similar to a larger version of a roundabout, it does not necessarily follow roundabout rules for right of way. It can offer `rotary_name` and/or `rotary_pronunciation` parameters (located in the RouteStep object) in addition to the `exit` parameter (located on the StepManeuver object).  |
-| `RoundaboutTurn` | Describes a turn at a small roundabout that should be treated as a normal turn. The `modifier` indicates the turn direction. Example instruction: `At the roundabout turn left`.                                                                                                                                               |
-| `Notification`   | not an actual turn but a change in the driving conditions. For example the travel mode or classes. If the road takes a turn itself, the `modifier` describes the direction                                                                                                                                                   |
-| `ExitRoundabout` | Describes a maneuver exiting a roundabout (usually preceded by a `roundabout` instruction)                                                                                                                                                                                                                                  |
-| `ExitRotary`     | Describes the maneuver exiting a rotary (large named roundabout)                                                                                                                                                                                                                                                             |
-
-- `driving_side`: `bool` True stands for left side driving.
-- `intersections`: `[Intersection]` Same as `json` intersections field, but different format.
-
-### Intersection object
-
-Almost the same as `json` Intersection object. The following properties differ:
-
-- `location`: `Position` Same as `json` location property, but in a different format.
-- `lanes`: `[Lane]` Array of `Lane` objects.
-
-### Lane object
-
-Almost the same as `json` Lane object. The following properties differ:
-
-- `indications`: `Turn` Array of `Turn` enum values.
-
-| `value`                | Description                                                                                                               |
-|------------------------|---------------------------------------------------------------------------------------------------------------------------|
-| `None`                 | No dedicated indication is shown.                                                                                         |
-| `UTurn`                | An indication signaling the possibility to reverse (i.e. fully bend arrow).                                               |
-| `SharpRight`           | An indication indicating a sharp right turn (i.e. strongly bend arrow).                                                   |
-| `Right`                | An indication indicating a right turn (i.e. bend arrow).                                                                  |
-| `SlightRight`          | An indication indicating a slight right turn (i.e. slightly bend arrow).                                                  |
-| `Straight`             | No dedicated indication is shown (i.e. straight arrow).                                                                   |
-| `SlightLeft`           | An indication indicating a slight left turn (i.e. slightly bend arrow).                                                   |
-| `Left`                 | An indication indicating a left turn (i.e. bend arrow).                                                                   |
-| `SharpLeft`            | An indication indicating a sharp left turn (i.e. strongly bend arrow).                                                    |
-
-### StepManeuver object
-
-Almost the same as `json` StepManeuver object. The following properties differ:
-
-- `location`: `Position` Same as `json` location property, but in a different format.
-- `type`: `ManeuverType` Type of a maneuver (enum)
-
-| `type`           | Description                                                  |
-|------------------|--------------------------------------------------------------|
-| `Turn`           | a basic turn into the direction of the `modifier`                |
-| `NewName`        | no turn is taken/possible, but the road name changes. The road can take a turn itself, following `modifier`.                  |
-| `Depart`         | indicates the departure of the leg                           |
-| `Arrive`         | indicates the destination of the leg                         |
-| `Merge`          | merge onto a street (e.g. getting on the highway from a ramp, the `modifier specifies the direction of the merge`) |
-| `OnRamp`         | take a ramp to enter a highway (direction given my `modifier`) |
-| `OffRamp`        | take a ramp to exit a highway (direction given my `modifier`)  |
-| `Fork`           | take the left/right side at a fork depending on `modifier`   |
-| `EndOfRoad`      | road ends in a T intersection turn in direction of `modifier`|
-| `Continue`       | Turn in direction of `modifier` to stay on the same road     |
-| `Roundabout`     | traverse a roundabout. The optional `exit` property gives the exit number. The modifier specifies the direction of entering the roundabout. |
-| `Rotary`         | a traffic circle. While very similar to a larger version of a roundabout, it does not necessarily follow roundabout rules for right of way. It can offer `rotary_name` and/or `rotary_pronunciation` parameters (located in the RouteStep object) in addition to the `exit` parameter (located on the StepManeuver object).  |
-| `RoundaboutTurn` | Describes a turn at a small roundabout that should be treated as a normal turn. The `modifier` indicates the turn direction. Example instruction: `At the roundabout turn left`. |
-| `Notification`   | not an actual turn but a change in the driving conditions. For example the travel mode or classes. If the road takes a turn itself, the `modifier` describes the direction |
-| `ExitRoundabout` | Describes a maneuver exiting a roundabout (usually preceded by a `roundabout` instruction) |
-| `ExitRotary`    | Describes the maneuver exiting a rotary (large named roundabout) |
-
-- `modifier`: `Turn` Maneuver turn (enum)
-
-### Annotation object
-
-Almost the same as the `json` annotation object. Note: on the flatbuffers wire the `Annotation.nodes` field is a `[ulong]` (64-bit unsigned integers), and the generated JavaScript flatbuffers bindings will expose these values as BigInt / BigUint64Array. Clients that consume flatbuffers should handle 64-bit node ids accordingly.
-
-
-### Position object
-
-A point on Earth.
-
-***Properties***
-- `longitude`: `float` Point's longitude
-- `latitude`: `float` Point's latitude
-
-### Uint64Pair
-
-A pair of long long integers. Used only by `Waypoint` object.
-
-***Properties***
-- `first`: `uint64` First pair value.
-- `second`: `uint64` Second pair value.
-
-### Table object
-
-Almost the same as `json` Table object. The main difference is that 'sources' field is absent and the root's object 'waypoints' field is
-used instead. All the other differences follow:
-
-- `durations`: `[float]` Flat representation of a durations matrix in seconds. Element at row;col can be addressed as [row * cols + col]. Unreachable cells are `-1.0`.
-- `distances`: `[float]` Flat representation of a distances matrix in meters. Element at row;col can be addressed as [row * cols + col]. Unreachable cells are `-1.0`.
-- `destinations`: `[Waypoint]` Array of `Waypoint` objects. Will be `null` if `skip_waypoints` will be set to `true`
-- `rows`: `ushort` Number of rows in durations/destinations matrices.
-- `cols`: `ushort` Number of cols in durations/destinations matrices.
-
-The float vectors cannot represent `null` elements. Clients can translate `-1.0` to their language's null value to match JSON responses. Valid zero-duration or zero-distance cells remain `0.0`; cells estimated with `fallback_speed` retain their computed values.
-
-**Compatibility note:** Older versions encoded unreachable FlatBuffers cells as `0.0`, making them indistinguishable from valid zero values. Returning `-1.0` changes that behavior without changing the schema. Clients must handle the new sentinel; reachability cannot be recovered reliably from older responses.

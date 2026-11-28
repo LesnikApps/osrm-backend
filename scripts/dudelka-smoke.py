@@ -8,7 +8,7 @@ import tempfile
 import time
 from urllib.error import HTTPError
 from urllib.parse import urlencode
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 
 def docker(*args):
@@ -62,16 +62,17 @@ def run_smoke(tools, runtime):
         for suffix in ("cells", "partition", "mldgr", "cell_metrics"):
             (Path(tmp) / ("tiny.osrm." + suffix)).write_bytes(b"unused")
         # Reject unsupported startup modes even for a valid CH dataset.
-        for flags in (["--algorithm", "mld"], ["--mmap=false"],
-                      ["--shared-memory"], ["--threads", "0"]):
+        for flags in (["--algorithm", "mld"], ["--mmap=0"],
+                      ["--shared-memory=1"], ["--threads", "0"]):
             proc = subprocess.run(["docker", "run", "--rm", "-v", mount + ":ro",
-                                   runtime, "osrm-routed", "--trial",
-                                   "/data/tiny.osrm", *flags],
+                                   runtime, "osrm-routed", "--trial=1", *flags,
+                                   "/data/tiny.osrm"],
                                   capture_output=True, text=True, timeout=20)
             assert proc.returncode != 0, (flags, proc.stdout, proc.stderr)
-            assert "Dudelka runtime requires" in proc.stderr + proc.stdout or (
-                flags == ["--threads", "0"] and
-                "At least one worker thread" in proc.stderr + proc.stdout)
+            expected = ("At least one worker thread" if flags == ["--threads", "0"]
+                        else "Dudelka runtime requires")
+            assert expected in proc.stderr + proc.stdout, (
+                flags, expected, proc.returncode, proc.stdout, proc.stderr)
         cid = docker("run", "-d", "--publish", "127.0.0.1::5000",
                      "-v", mount + ":ro", runtime, "osrm-routed",
                      "--ip", "0.0.0.0", "/data/tiny.osrm")
@@ -120,6 +121,27 @@ def run_smoke(tools, runtime):
                      "NotImplemented")
             rejected(base, "/route/v1/foot/" + coords + "?alternatives=2",
                      "NotImplemented")
+            for service, points in (("route", coords), ("table", coords),
+                                    ("nearest", "3.001,45.000"), ("trip", coords)):
+                rejected(base, f"/{service}/v1/foot/{points}.flatbuffers",
+                         "InvalidQuery")
+            assert request(base, "route", coords + ".json", **options)["code"] == "Ok"
+            payload = {"coordinates": [[3.0, 45.0], [3.003, 45.0]],
+                       "format": "json", "overview": False, "steps": False}
+            req = Request(base + "/route/v1/foot", data=json.dumps(payload).encode(),
+                          headers={"Content-Type": "application/json"})
+            with urlopen(req, timeout=5) as response:
+                posted = json.load(response)
+            assert posted["code"] == "Ok"
+            assert posted["routes"][0]["weight"] == probe["routes"][0]["weight"]
+            payload["format"] = "flatbuffers"
+            req = Request(base + "/route/v1/foot", data=json.dumps(payload).encode(),
+                          headers={"Content-Type": "application/json"})
+            try:
+                with urlopen(req, timeout=5) as response:
+                    raise AssertionError("Unsupported binary POST format accepted")
+            except HTTPError as error:
+                assert json.load(error)["code"] == "InvalidQuery"
             zero = request(base, "route", coords, alternatives=0,
                            overview="false", steps="false")
             assert zero["routes"][0]["weight"] == probe["routes"][0]["weight"]

@@ -30,16 +30,6 @@ Then(/^I should get a response/, function () {
   this.ShouldGetAResponse();
 });
 
-Then(/^response should be flatbuffers$/, function () {
-  assert.equal(this.response.statusCode, 200);
-  const contentType = this.response.headers['content-type'] || '';
-  assert.ok(
-    contentType.includes('flatbuffers'),
-    `expected a flatbuffers response, got "${contentType}"`,
-  );
-  assert.ok(this.body.length);
-});
-
 Then(/^response should be valid JSON$/, function (callback) {
   this.ShouldBeValidJSON(callback);
 });

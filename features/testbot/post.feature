@@ -66,21 +66,21 @@ Feature: HTTP POST requests
             """
         Then status code should be InvalidOptions
 
-    Scenario: POST with flatbuffers output
+    Scenario: Unsupported binary response format is rejected
         When I POST to /route/v1/testbot with body
             """
             {"coordinates": [[1,1],[1,1]], "format": "flatbuffers"}
             """
-        Then response should be flatbuffers
+        Then status code should be InvalidQuery
 
         When I POST to /table/v1/testbot with body
             """
             {"coordinates": [[1,1],[1,1]], "format": "flatbuffers"}
             """
-        Then response should be flatbuffers
+        Then status code should be InvalidQuery
 
         When I POST to /nearest/v1/testbot with body
             """
             {"coordinates": [[1,1]], "format": "flatbuffers"}
             """
-        Then response should be flatbuffers
+        Then status code should be InvalidQuery

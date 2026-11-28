@@ -50,7 +50,10 @@ available for CH preprocessing/locality. No graph format changes.
 This is an intermediate build split: a separate native developer build with
 `DUDELKA_CH_MMAP_ONLY=OFF` retains the remaining upstream MLD and storage
 regression tests while the shared preprocessing dependencies are audited.
-Next remove those now-unused code paths from the source tree, and audit FlatBuffers. Do not delete partitioner, guidance or storage code
+FlatBuffers response serialization, schemas, and the FlatBuffers and vtzero
+build dependencies are removed. Only JSON is supported by GET and POST;
+unsupported binary formats are rejected as InvalidQuery. Next remove the
+remaining unused MLD and storage-provider code paths from the source tree. Do not delete partitioner, guidance or storage code
 merely because a related endpoint is unused. The new master compact data path
 and common storage types require a fresh dependency audit. No claim of RAM
 savings from removing packaging and wrappers.

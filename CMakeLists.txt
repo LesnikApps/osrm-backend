@@ -368,7 +368,6 @@ endif()
 # Header-only libraries consumed through CMake package configs.
 find_package(RapidJSON CONFIG REQUIRED)
 find_package(sol2 CONFIG REQUIRED)
-find_package(flatbuffers CONFIG REQUIRED)
 # TBB is linked later, but discover it here so the include-harvesting loop
 # below can see TBB::tbb for OBJECT libraries that were already created.
 find_package(TBB CONFIG REQUIRED)
@@ -390,44 +389,10 @@ endforeach()
 # as transpiled C and built once by the overlay port.
 find_package(gauche CONFIG REQUIRED)
 
-# Generate flatbuffers C++ headers from .fbs schemas at build time.
-# This removes the need to commit pre-generated headers and pin the
-# flatbuffers version — any compatible flatc will regenerate them.
-# Some package configs define this helper command themselves instead of placing
-# BuildFlatBuffers.cmake next to the generated config file.
-if(NOT COMMAND flatbuffers_generate_headers)
-  include("${flatbuffers_DIR}/BuildFlatBuffers.cmake")
-endif()
-set(FLATBUFFERS_SCHEMAS
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/engine/api/flatbuffers/fbresult.fbs
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/engine/api/flatbuffers/route.fbs
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/engine/api/flatbuffers/table.fbs
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/engine/api/flatbuffers/waypoint.fbs
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/engine/api/flatbuffers/position.fbs)
-flatbuffers_generate_headers(
-    TARGET osrm_fbs
-    SCHEMAS ${FLATBUFFERS_SCHEMAS}
-    INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/include/engine/api/flatbuffers
-    INCLUDE_PREFIX "engine/api/flatbuffers"
-    FLAGS --gen-mutable)
-# Make the generated headers available to all targets (the OBJECT libraries
-# were defined earlier, so we use include_directories + add_dependencies
-# rather than target_link_libraries). Every OBJECT library pulls in these
-# headers transitively via engine/api/base_api.hpp or plugin_base.hpp, so
-# each needs an explicit dependency on the generator or parallel builds
-# race the header generation and fail with "No such file or directory".
-include_directories(SYSTEM $<TARGET_PROPERTY:osrm_fbs,INTERFACE_INCLUDE_DIRECTORIES>)
-foreach(_osrm_obj UTIL EXTRACTOR PARTITIONER CUSTOMIZER CONTRACTOR UPDATER STORAGE ENGINE SERVER)
-    add_dependencies(${_osrm_obj} GENERATE_osrm_fbs)
-endforeach()
-
 # protozero has no CMake config in its vcpkg port — it ships only headers.
 # Locate the include dir via a sentinel header and add it directly.
 find_path(PROTOZERO_INCLUDE_DIR NAMES protozero/pbf_reader.hpp REQUIRED)
 include_directories(SYSTEM ${PROTOZERO_INCLUDE_DIR})
-
-find_path(VTZERO_INCLUDE_DIR NAMES vtzero/vector_tile.hpp REQUIRED)
-include_directories(SYSTEM ${VTZERO_INCLUDE_DIR})
 
 # The OBJECT libraries below (UTIL, EXTRACTOR, ENGINE, …) were created before
 # these find_package() calls, so we can't use target_link_libraries on them
@@ -438,7 +403,6 @@ include_directories(SYSTEM ${VTZERO_INCLUDE_DIR})
 set(_osrm_dependency_header_targets
     sol2::sol2
     rapidjson RapidJSON::RapidJSON
-    flatbuffers::flatbuffers flatbuffers::libflatbuffers
     TBB::tbb)
 foreach(_dep IN LISTS _osrm_dependency_header_targets)
   if(TARGET ${_dep})
@@ -668,8 +632,6 @@ install(FILES ${UpdaterHeader} DESTINATION include/osrm/updater COMPONENT Develo
 install(FILES ${LibraryGlob} DESTINATION include/osrm COMPONENT Development)
 install(FILES ${ParametersGlob} DESTINATION include/osrm/engine/api COMPONENT Development)
 install(FILES ${ApiHeader} DESTINATION include/osrm/engine/api COMPONENT Development)
-# Flatbuffers headers are provided by the vcpkg port and installed into the
-# consumer's sysroot directly; we no longer ship them as part of libosrm.
 
 install(TARGETS osrm-extract DESTINATION bin)
 install(TARGETS osrm-partition DESTINATION bin)

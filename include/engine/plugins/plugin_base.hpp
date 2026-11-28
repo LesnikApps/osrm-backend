@@ -3,7 +3,6 @@
 
 #include "engine/api/base_parameters.hpp"
 #include "engine/api/base_result.hpp"
-#include "engine/api/flatbuffers/fbresult_generated.h"
 #include "engine/area_snapping.hpp"
 #include "engine/datafacade/datafacade_base.hpp"
 #include "engine/phantom_node.hpp"
@@ -78,14 +77,6 @@ class BasePlugin
         {
             json_result.values["code"] = code;
             json_result.values["message"] = message;
-        };
-        void operator()(flatbuffers::FlatBufferBuilder &fb_result)
-        {
-            auto error = api::fbresult::CreateErrorDirect(fb_result, code.c_str(), message.c_str());
-            api::fbresult::FBResultBuilder response(fb_result);
-            response.add_error(true);
-            response.add_code(error);
-            fb_result.Finish(response.Finish());
         };
         void operator()(std::string &str_result)
         { str_result = std::format("code={} message={}", code, message); };

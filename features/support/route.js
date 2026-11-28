@@ -149,7 +149,7 @@ export default class Route {
 
     const contentType = getResult.res.headers['content-type'] || '';
     if (!contentType.includes('json')) {
-      // flatbuffers or other binary payloads: compare raw bytes.
+      // non-JSON payloads: compare raw bytes.
       assert.strictEqual(postResult.body, getResult.body, 'GET and POST binary responses differ');
       return;
     }

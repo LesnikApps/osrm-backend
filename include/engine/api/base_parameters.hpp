@@ -69,8 +69,7 @@ struct BaseParameters
 
     enum class OutputFormatType
     {
-        JSON,
-        FLATBUFFERS
+        JSON
     };
 
     std::vector<util::Coordinate> coordinates;

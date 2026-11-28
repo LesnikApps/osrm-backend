@@ -76,8 +76,6 @@ std::optional<engine::api::BaseParameters::OutputFormatType> parseFormat(std::st
     using OutputFormatType = engine::api::BaseParameters::OutputFormatType;
     if (value == "json")
         return OutputFormatType::JSON;
-    if (value == "flatbuffers")
-        return OutputFormatType::FLATBUFFERS;
     return std::nullopt;
 }
 
@@ -298,7 +296,7 @@ bool parseBaseParameters(const rj::Value &doc,
         params.snapping = *snapping;
     }
 
-    // format: "json" | "flatbuffers"
+    // format: "json"
     if (const auto it = doc.FindMember("format"); it != doc.MemberEnd())
     {
         if (!it->value.IsString())

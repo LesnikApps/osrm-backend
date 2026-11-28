@@ -31,10 +31,8 @@
     "rapidjson",
     "sol2",
     "protozero",
-    "flatbuffers",
     "libarchive",
     "libosmium",
-    "vtzero",
     "gauche"
   ]
 }

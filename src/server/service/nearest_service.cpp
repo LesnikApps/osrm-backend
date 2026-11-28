@@ -45,13 +45,6 @@ engine::Status runNearest(OSRM &routing_machine,
     }
     BOOST_ASSERT(parameters.IsValid());
 
-    if (parameters.format)
-    {
-        if (parameters.format == engine::api::BaseParameters::OutputFormatType::FLATBUFFERS)
-        {
-            result = flatbuffers::FlatBufferBuilder();
-        }
-    }
     return routing_machine.Nearest(parameters, result);
 }
 } // namespace
