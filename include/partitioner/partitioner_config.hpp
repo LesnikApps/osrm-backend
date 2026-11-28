@@ -39,6 +39,7 @@ struct PartitionerConfig final : storage::IOConfig
     }
 
     std::filesystem::path output_path;
+    bool ch_only = false;
     unsigned requested_num_threads;
 
     double balance;

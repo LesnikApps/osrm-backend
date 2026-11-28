@@ -224,44 +224,10 @@ class BasePlugin
     {
         std::vector<PhantomCandidateAlternatives> alternatives(parameters.coordinates.size());
 
-        const bool use_bearings = !parameters.bearings.empty();
-        const bool use_radiuses = !parameters.radiuses.empty();
-        const bool use_approaches = !parameters.approaches.empty();
-        const bool use_all_edges = parameters.snapping == api::BaseParameters::SnappingType::Any;
-
         BOOST_ASSERT(parameters.IsValid());
-        for (const auto i : util::irange<std::size_t>(0UL, parameters.coordinates.size()))
+        for (std::size_t i = 0; i < parameters.coordinates.size(); ++i)
         {
-            const auto approach = use_approaches && parameters.approaches[i]
-                                      ? parameters.approaches[i].value()
-                                      : engine::Approach::UNRESTRICTED;
-
-            // A coordinate inside a meshed open area snaps to the vertices it can see,
-            // one candidate each, rather than to the nearest segment.  The search then
-            // picks whichever vertex makes the whole journey shortest.  See
-            // engine/area_snapping.hpp.
-            // The first coordinate is only ever departed from and the last only ever
-            // arrived at.  Everything in between is both at once and takes the departing
-            // shape; the walk it costs is charged either way.
-            const auto role = (i + 1 == parameters.coordinates.size()) ? area::ApproachRole::Arrival
-                              : (i == 0) ? area::ApproachRole::Departure
-                                         : area::ApproachRole::Via;
-            if (auto in_area =
-                    area::SnapInsideOpenArea(facade, parameters.coordinates[i], approach, role))
-            {
-                // Assign the member rather than the pair: a braced `{}` for the second
-                // element cannot be deduced by pair's forwarding constructor, so the
-                // whole thing would go through `pair(const T1 &, const T2 &)` and copy.
-                alternatives[i].first = std::move(*in_area);
-                continue;
-            }
-
-            alternatives[i] = facade.NearestCandidatesWithAlternativeFromBigComponent(
-                parameters.coordinates[i],
-                use_radiuses ? parameters.radiuses[i] : default_radius,
-                use_bearings ? parameters.bearings[i] : std::nullopt,
-                approach,
-                use_all_edges);
+            alternatives[i] = GetPhantomNode(facade, parameters, i, parameters.coordinates[i]);
 
             // we didn't find a fitting node, return error
             if (alternatives[i].first.empty())
@@ -275,6 +241,28 @@ class BasePlugin
             BOOST_ASSERT(!alternatives[i].first.empty());
         }
         return alternatives;
+    }
+
+    PhantomCandidateAlternatives GetPhantomNode(const datafacade::BaseDataFacade &facade,
+                                                const api::BaseParameters &parameters,
+                                                std::size_t i,
+                                                util::Coordinate coordinate) const
+    {
+        const auto approach = !parameters.approaches.empty() && parameters.approaches[i]
+                                  ? *parameters.approaches[i]
+                                  : engine::Approach::UNRESTRICTED;
+        const auto role = i + 1 == parameters.coordinates.size() ? area::ApproachRole::Arrival
+                          : i == 0                               ? area::ApproachRole::Departure
+                                                                 : area::ApproachRole::Via;
+        if (auto in_area = area::SnapInsideOpenArea(facade, coordinate, approach, role))
+            return {std::move(*in_area), PhantomNodeCandidates{}};
+
+        return facade.NearestCandidatesWithAlternativeFromBigComponent(
+            coordinate,
+            parameters.radiuses.empty() ? default_radius : parameters.radiuses[i],
+            parameters.bearings.empty() ? std::nullopt : parameters.bearings[i],
+            approach,
+            parameters.snapping == api::BaseParameters::SnappingType::Any);
     }
 
     std::string

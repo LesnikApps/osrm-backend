@@ -157,7 +157,7 @@ Status TripPlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithms,
                                  const api::TripParameters &parameters,
                                  osrm::engine::api::ResultT &result) const
 {
-    if (!algorithms.HasShortestPathSearch())
+    if (!parameters.order_only && !algorithms.HasShortestPathSearch())
     {
         return Error("NotImplemented",
                      "Shortest path search is not implemented for the chosen search algorithm.",
@@ -300,13 +300,21 @@ Status TripPlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithms,
         std::rotate(std::begin(duration_trip), destination_index, std::end(duration_trip));
     }
 
-    // get the route when visiting all destinations in optimized order
-    InternalRouteResult route =
-        ComputeRoute(algorithms, snapped_phantoms, duration_trip, parameters.roundtrip);
+    if (parameters.order_only)
+    {
+        auto &response = std::get<util::json::Object>(result);
+        util::json::Array order;
+        order.values.assign(duration_trip.begin(), duration_trip.end());
+        response.values.emplace("order", std::move(order));
+        response.values.emplace("code", "Ok");
+        return Status::Ok;
+    }
 
-    // get api response
-    const std::vector<std::vector<NodeID>> trips = {duration_trip};
-    const std::vector<InternalRouteResult> routes = {route};
+    std::vector<InternalRouteResult> routes;
+    routes.push_back(
+        ComputeRoute(algorithms, snapped_phantoms, duration_trip, parameters.roundtrip));
+    std::vector<std::vector<NodeID>> trips;
+    trips.push_back(std::move(duration_trip));
     api::TripAPI trip_api{facade, parameters};
     trip_api.MakeResponse(trips, routes, snapped_phantoms, result);
 

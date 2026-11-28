@@ -100,7 +100,7 @@ struct InternalRouteResult
 struct InternalManyRoutesResult
 {
     InternalManyRoutesResult() = default;
-    InternalManyRoutesResult(InternalRouteResult route) : routes{std::move(route)} {}
+    InternalManyRoutesResult(InternalRouteResult route) { routes.push_back(std::move(route)); }
     InternalManyRoutesResult(std::vector<InternalRouteResult> routes_) : routes{std::move(routes_)}
     {
     }

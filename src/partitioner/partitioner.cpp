@@ -129,7 +129,6 @@ int Partitioner::Run(const PartitionerConfig &config)
     TIMER_START(renumber);
     auto permutation = makePermutation(edge_based_graph, partitions);
     renumber(edge_based_graph, permutation);
-    renumber(partitions, permutation);
 
     // Prepared routing graphs and cell metrics refer to the previous node order.
     if (std::filesystem::remove(config.GetOutputPath(".osrm.hsgr")))
@@ -142,6 +141,9 @@ int Partitioner::Run(const PartitionerConfig &config)
     {
         std::filesystem::remove(output_path.string() + suffix);
     }
+    if (config.ch_only)
+        for (const auto *suffix : {".osrm.partition", ".osrm.cells"})
+            std::filesystem::remove(config.GetOutputPath(suffix));
 
     {
         renumber(mapping, permutation);
@@ -202,6 +204,14 @@ int Partitioner::Run(const PartitionerConfig &config)
     TIMER_STOP(renumber);
     util::Log() << "Renumbered data in " << TIMER_SEC(renumber) << " seconds";
 
+    extractor::files::writeEdgeBasedGraph(config.GetOutputPath(".osrm.ebg"),
+                                          edge_based_graph.GetNumberOfNodes(),
+                                          graphToEdges(edge_based_graph),
+                                          edge_based_graph.connectivity_checksum);
+    if (config.ch_only)
+        return 0;
+
+    renumber(partitions, permutation);
     TIMER_START(packed_mlp);
     MultiLevelPartition mlp{partitions, level_to_num_cells};
     TIMER_STOP(packed_mlp);
@@ -215,10 +225,6 @@ int Partitioner::Run(const PartitionerConfig &config)
     TIMER_START(writing_mld_data);
     files::writePartition(config.GetOutputPath(".osrm.partition"), mlp);
     files::writeCells(config.GetOutputPath(".osrm.cells"), storage);
-    extractor::files::writeEdgeBasedGraph(config.GetOutputPath(".osrm.ebg"),
-                                          edge_based_graph.GetNumberOfNodes(),
-                                          graphToEdges(edge_based_graph),
-                                          edge_based_graph.connectivity_checksum);
     TIMER_STOP(writing_mld_data);
     util::Log() << "MLD data writing took " << TIMER_SEC(writing_mld_data) << " seconds";
 

@@ -1,4 +1,5 @@
 #include "engine/plugins/viaroute.hpp"
+#include "engine/api/compact_route.hpp"
 #include "engine/api/route_api.hpp"
 #include "engine/area_route.hpp"
 #include "engine/routing_algorithms.hpp"
@@ -10,14 +11,31 @@
 #include <cstdlib>
 
 #include <algorithm>
+#include <numeric>
 #include <string>
 #include <vector>
 
 namespace osrm::engine::plugins
 {
 
-ViaRoutePlugin::ViaRoutePlugin(int max_locations_viaroute,
-                               std::optional<double> default_radius)
+namespace
+{
+EdgeDuration routeDuration(const InternalRouteResult &route)
+{
+    EdgeDuration duration{0};
+    for (std::size_t i = 0; i < route.leg_endpoints.size(); ++i)
+    {
+        const auto &ends = route.leg_endpoints[i];
+        duration += guidance::legDuration(route.unpacked_path_segments[i],
+                                          ends.source_phantom,
+                                          ends.target_phantom,
+                                          route.target_traversed_in_reverse[i]);
+    }
+    return duration;
+}
+} // namespace
+
+ViaRoutePlugin::ViaRoutePlugin(int max_locations_viaroute, std::optional<double> default_radius)
     : BasePlugin(default_radius), max_locations_viaroute(max_locations_viaroute)
 {
 }
@@ -87,46 +105,148 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
     }
     BOOST_ASSERT(phantom_node_pairs.size() == route_parameters.coordinates.size());
 
-    auto snapped_phantoms = SnapPhantomNodes(std::move(phantom_node_pairs));
-
-    api::RouteAPI route_api{facade, route_parameters};
-
-    InternalManyRoutesResult routes;
-    if (2 == snapped_phantoms.size() && algorithms.HasDirectShortestPathSearch())
+    const auto search = [&](std::vector<PhantomNodeCandidates> &snapped)
     {
-        routes = algorithms.DirectShortestPathSearch({snapped_phantoms[0], snapped_phantoms[1]});
-    }
-    else
-    {
-        routes =
-            algorithms.ShortestPathSearch(snapped_phantoms, route_parameters.continue_straight);
-    }
+        InternalManyRoutesResult routes;
+        if (snapped.size() == 2 && algorithms.HasDirectShortestPathSearch())
+            routes = algorithms.DirectShortestPathSearch({snapped[0], snapped[1]});
+        else
+            routes = algorithms.ShortestPathSearch(snapped, route_parameters.continue_straight);
 
-    // The post condition for all path searches is we have at least one route in our result.
-    // This route might be invalid by means of INVALID_EDGE_WEIGHT as shortest path weight.
-    BOOST_ASSERT(!routes.routes.empty());
-
-    // we can only know this after the fact, different SCC ids still
-    // allow for connection in one direction.
-
-    if (routes.routes[0].is_valid())
-    {
-        // A leg that begins and ends on one plaza is a case the mesh answers badly, and
-        // the geodesic across the plaza is worked out from the polygon instead.  Done
-        // before the legs are collapsed, so that each leg is still one pair of the
-        // coordinates that were asked for.
-        std::vector<PhantomNodeCandidates *> waypoints;
-        waypoints.reserve(snapped_phantoms.size());
-        for (auto &candidates : snapped_phantoms)
+        BOOST_ASSERT(!routes.routes.empty());
+        if (routes.routes.front().is_valid())
         {
-            waypoints.push_back(&candidates);
+            std::vector<PhantomNodeCandidates *> waypoints;
+            waypoints.reserve(snapped.size());
+            for (auto &group : snapped)
+                waypoints.push_back(&group);
+            area::useGeodesicWhereShorter(facade, routes.routes.front(), waypoints);
         }
-        for (auto &route : routes.routes)
+        return routes;
+    };
+
+    using SmartSnap = api::RouteParameters::SmartSnap;
+    const auto &coordinates = route_parameters.coordinates;
+    const auto smart =
+        route_parameters.smart_snap == SmartSnap::LastWaypoint ||
+        (route_parameters.smart_snap == SmartSnap::InitialPair && coordinates.size() == 2);
+    auto snapped_phantoms = smart ? SnapPhantomNodes(phantom_node_pairs)
+                                  : SnapPhantomNodes(std::move(phantom_node_pairs));
+    auto routes = search(snapped_phantoms);
+
+    if (routes.routes.front().is_valid())
+    {
+        if (route_parameters.compact)
         {
-            if (route.is_valid())
+            auto inputs = coordinates;
+            if (smart)
             {
-                area::useGeodesicWhereShorter(facade, route, waypoints);
+                auto best = routeDuration(routes.routes.front());
+                const auto threshold = best - EdgeDuration{1200};
+                const auto nearby = [&](util::Coordinate input)
+                {
+                    std::vector<util::Coordinate> locations;
+                    for (const auto &candidate : facade.NearestPhantomNodes(
+                             input, 5, default_radius, std::nullopt, Approach::UNRESTRICTED))
+                    {
+                        const auto location = candidate.phantom_node.location;
+                        if (candidate.distance < 40. &&
+                            std::ranges::find(locations, location) == locations.end())
+                            locations.push_back(location);
+                    }
+                    if (locations.empty())
+                        locations.push_back(input);
+                    return locations;
+                };
+                const auto use_trial = [&](std::vector<PhantomCandidateAlternatives> alternatives)
+                {
+                    auto snapped = SnapPhantomNodes(std::move(alternatives));
+                    auto trial = search(snapped);
+                    if (!trial.routes.front().is_valid())
+                        return false;
+                    auto duration = routeDuration(trial.routes.front());
+                    if (coordinates.size() > 2 && (duration > threshold || duration >= best))
+                        return false;
+                    best = duration;
+                    snapped_phantoms = std::move(snapped);
+                    routes = std::move(trial);
+                    return true;
+                };
+                if (best >= EdgeDuration{1200})
+                {
+                    const auto targets = nearby(coordinates.back());
+                    if (coordinates.size() == 2 && algorithms.HasManyToManySearch())
+                    {
+                        auto starts = route_parameters.smart_snap == SmartSnap::InitialPair
+                                          ? nearby(coordinates.front())
+                                          : std::vector{coordinates.front()};
+                        api::BaseParameters matrix;
+                        matrix.coordinates = std::move(starts);
+                        const auto num_starts = matrix.coordinates.size();
+                        matrix.coordinates.insert(
+                            matrix.coordinates.end(), targets.begin(), targets.end());
+                        auto alternatives = GetPhantomNodes(facade, matrix);
+                        if (alternatives.size() == matrix.coordinates.size())
+                        {
+                            std::vector<std::size_t> sources(num_starts),
+                                destinations(targets.size());
+                            std::iota(sources.begin(), sources.end(), 0);
+                            std::iota(destinations.begin(), destinations.end(), num_starts);
+                            auto [durations, distances] = algorithms.ManyToManySearch(
+                                SnapPhantomNodes(alternatives), sources, destinations, false);
+                            area::useGeodesicInTable(facade,
+                                                     matrix.coordinates,
+                                                     sources,
+                                                     destinations,
+                                                     durations,
+                                                     distances);
+                            const auto winner = std::ranges::min_element(durations);
+                            if (winner != durations.end() && *winner <= threshold)
+                            {
+                                const auto index =
+                                    static_cast<std::size_t>(winner - durations.begin());
+                                const auto row = index / targets.size();
+                                const auto column = num_starts + index % targets.size();
+                                const auto start = matrix.coordinates[row];
+                                const auto target = matrix.coordinates[column];
+                                // A table's interior positions have the via role in open areas.
+                                // Ordinary road phantoms can be reused directly.
+                                if (start != inputs.front())
+                                    phantom_node_pairs.front() =
+                                        row == 0 || facade.GetOpenAreasAt(start).empty()
+                                            ? std::move(alternatives[row])
+                                            : GetPhantomNode(facade, route_parameters, 0, start);
+                                if (target != inputs.back())
+                                    phantom_node_pairs.back() =
+                                        column + 1 == alternatives.size() ||
+                                                facade.GetOpenAreasAt(target).empty()
+                                            ? std::move(alternatives[column])
+                                            : GetPhantomNode(facade, route_parameters, 1, target);
+                                if (!phantom_node_pairs.front().first.empty() &&
+                                    !phantom_node_pairs.back().first.empty() &&
+                                    use_trial(std::move(phantom_node_pairs)))
+                                    inputs = {start, target};
+                            }
+                        }
+                    }
+                    else
+                    {
+                        for (const auto target : targets)
+                        {
+                            if (target == coordinates.back())
+                                continue;
+                            phantom_node_pairs.back() = GetPhantomNode(
+                                facade, route_parameters, coordinates.size() - 1, target);
+                            if (!phantom_node_pairs.back().first.empty() &&
+                                use_trial(phantom_node_pairs))
+                                inputs.back() = target;
+                        }
+                    }
+                }
             }
+            api::makeCompactRoute(
+                facade, route_parameters, routes.routes.front(), snapped_phantoms, inputs, result);
+            return Status::Ok;
         }
 
         auto collapse_legs = !route_parameters.waypoints.empty();
@@ -150,7 +270,7 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
             }
         }
 
-        route_api.MakeResponse(routes, snapped_phantoms, result);
+        api::RouteAPI{facade, route_parameters}.MakeResponse(routes, snapped_phantoms, result);
     }
     else
     {

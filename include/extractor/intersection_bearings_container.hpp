@@ -84,15 +84,19 @@ template <storage::Ownership Ownership> class IntersectionBearingsContainer
     {
     }
 
-    // Returns the bearing class for an intersection node
-    util::guidance::BearingClass GetBearingClass(const NodeID node) const
+    auto GetBearingRange(const NodeID node) const
     {
         const auto class_id =
             packed_classes_.empty()
                 ? node_to_class_id_[node]
                 : (packed_classes_[node] == 65535 ? std::numeric_limits<BearingClassID>::max()
                                                   : BearingClassID(packed_classes_[node]));
-        auto range = class_id_to_ranges_table_.GetRange(class_id);
+        return class_id_to_ranges_table_.GetRange(class_id);
+    }
+
+    util::guidance::BearingClass GetBearingClass(const NodeID node) const
+    {
+        const auto range = GetBearingRange(node);
         util::guidance::BearingClass result;
         std::for_each(values_.begin() + range.front(),
                       values_.begin() + range.back() + 1,

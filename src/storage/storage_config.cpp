@@ -18,6 +18,8 @@ std::istream &operator>>(std::istream &in, FeatureDataset &datasets)
         datasets = FeatureDataset::ROUTE_STEPS;
     else if (token == "route_geometry")
         datasets = FeatureDataset::ROUTE_GEOMETRY;
+    else if (token == "guidance_details")
+        datasets = FeatureDataset::GUIDANCE_DETAILS;
     else
         throw util::RuntimeError(token, ErrorCode::UnknownFeatureDataset, SOURCE_REF);
     return in;

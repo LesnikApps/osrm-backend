@@ -51,6 +51,8 @@ MMapMemoryAllocator::MMapMemoryAllocator(const storage::StorageConfig &config)
     auto files = storage.GetStaticFiles();
     auto updatable_files = storage.GetUpdatableFiles();
     files.insert(files.end(), updatable_files.begin(), updatable_files.end());
+    mapped_memory_files.reserve(files.size());
+    allocated_regions.reserve(allocated_regions.size() + files.size());
 
     for (const auto &file : files)
     {

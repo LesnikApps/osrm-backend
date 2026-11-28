@@ -80,6 +80,10 @@ GetRequiredFiles(const std::vector<storage::FeatureDataset> &disabled_feature_da
                 required.erase(dataset);
             }
             break;
+        case FeatureDataset::GUIDANCE_DETAILS:
+            for (const auto &dataset : {".osrm.tld", ".osrm.tls", ".osrm.maneuver_overrides"})
+                required.erase(dataset);
+            break;
         }
     }
 
@@ -96,7 +100,6 @@ struct StorageConfig final : IOConfig
 {
     // Query-side filter only; does not alter any serialized file or preprocessing output.
     bool ch_only = false;
-
 
     StorageConfig(const std::filesystem::path &base,
                   const std::vector<storage::FeatureDataset> &disabled_feature_datasets_ = {})

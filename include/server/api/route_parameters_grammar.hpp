@@ -68,7 +68,31 @@ inline const auto continue_straight_rule =
      x3::bool_[([](auto &ctx)
                 { x3::get<params_tag>(ctx).get().continue_straight = x3::_attr(ctx); })]);
 
-inline const auto route_rule = alternatives_rule | continue_straight_rule;
+inline const auto compact_rule =
+    x3::lit("compact=") >
+    x3::bool_[([](auto &ctx) { x3::get<params_tag>(ctx).get().compact = x3::_attr(ctx); })];
+
+inline const auto navigation_stress_rule =
+    x3::lit("navigation_stress=") >
+    x3::bool_[([](auto &ctx)
+               { x3::get<params_tag>(ctx).get().navigation_stress = x3::_attr(ctx); })];
+
+inline const auto smart_snap_type = []()
+{
+    using SmartSnap = engine::api::RouteParameters::SmartSnap;
+    x3::symbols<SmartSnap> sym;
+    sym.add("none", SmartSnap::None)("initial_pair", SmartSnap::InitialPair)(
+        "last_waypoint", SmartSnap::LastWaypoint);
+    return sym;
+}();
+
+inline const auto smart_snap_rule =
+    x3::lit("smart_snap=") >
+    smart_snap_type[([](auto &ctx)
+                     { x3::get<params_tag>(ctx).get().smart_snap = x3::_attr(ctx); })];
+
+inline const auto route_rule = alternatives_rule | continue_straight_rule | compact_rule |
+                               navigation_stress_rule | smart_snap_rule;
 
 inline const auto steps_rule =
     x3::lit("steps=") >

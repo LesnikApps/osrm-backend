@@ -196,6 +196,8 @@ class BaseDataFacade
     virtual osrm::guidance::TurnBearing PostTurnBearing(const EdgeID edge_based_edge_id) const = 0;
 
     virtual util::guidance::BearingClass GetBearingClass(const NodeID node_based_node_id) const = 0;
+    virtual std::size_t GetBearingCount(NodeID node) const
+    { return GetBearingClass(node).getAvailableBearings().size(); }
 
     virtual util::guidance::EntryClass GetEntryClass(const EdgeID edge_based_edge_id) const = 0;
 

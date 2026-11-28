@@ -162,6 +162,22 @@ inline std::string assembleSummary(const datafacade::BaseDataFacade &facade,
     return boost::algorithm::join(summary_names, ", ");
 }
 
+inline EdgeDuration legDuration(const std::vector<PathData> &route_data,
+                                const PhantomNode &source_node,
+                                const PhantomNode &target_node,
+                                const bool reversed_target)
+{
+    auto duration = reversed_target ? target_node.reverse_duration : target_node.forward_duration;
+    if (route_data.empty())
+    {
+        duration -= reversed_target ? source_node.reverse_duration : source_node.forward_duration;
+        return std::max(EdgeDuration{0}, duration);
+    }
+    for (const auto &point : route_data)
+        duration += point.duration_until_turn;
+    return duration;
+}
+
 inline RouteLeg assembleLeg(const datafacade::BaseDataFacade &facade,
                             const std::vector<PathData> &route_data,
                             const PhantomNode &source_node,
@@ -179,16 +195,9 @@ inline RouteLeg assembleLeg(const datafacade::BaseDataFacade &facade,
     distance +=
         util::coordinate_calculation::greatCircleDistance(prev_coordinate, target_node.location);
 
-    const auto target_duration =
-        (target_traversed_in_reverse ? target_node.reverse_duration : target_node.forward_duration);
     const auto target_weight =
         (target_traversed_in_reverse ? target_node.reverse_weight : target_node.forward_weight);
 
-    auto duration = std::accumulate(route_data.begin(),
-                                    route_data.end(),
-                                    0,
-                                    [](const double sum, const PathData &data)
-                                    { return sum + from_alias<double>(data.duration_until_turn); });
     auto weight = std::accumulate(route_data.begin(),
                                   route_data.end(),
                                   0,
@@ -216,21 +225,17 @@ inline RouteLeg assembleLeg(const datafacade::BaseDataFacade &facade,
     // caputed by the phantom node. So we need to add the target duration here.
     // On local segments, the target duration is already part of the duration, however.
 
-    duration = duration + from_alias<double>(target_duration);
     weight = weight + from_alias<double>(target_weight);
     if (route_data.empty())
     {
         weight -= from_alias<double>(target_traversed_in_reverse ? source_node.reverse_weight
                                                                  : source_node.forward_weight);
-        duration -= from_alias<double>(target_traversed_in_reverse ? source_node.reverse_duration
-                                                                   : source_node.forward_duration);
-        // use rectified linear unit function to avoid negative duration values
-        // due to flooring errors in phantom snapping
-        duration = std::max(0, duration);
     }
 
     return RouteLeg{std::round(distance * 10.) / 10.,
-                    duration / 10.,
+                    from_alias<double>(legDuration(
+                        route_data, source_node, target_node, target_traversed_in_reverse)) /
+                        10.,
                     weight / facade.GetWeightMultiplier(),
                     "",
                     {}};

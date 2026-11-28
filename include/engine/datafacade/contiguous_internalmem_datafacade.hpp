@@ -269,8 +269,9 @@ class ContiguousInternalMemoryDataFacadeBase : public BaseDataFacade
             m_entry_class_table = make_entry_classes_view(index, "/common/entry_classes");
         }
 
-        std::tie(m_maneuver_overrides, m_maneuver_override_node_sequences) =
-            make_maneuver_overrides_views(index, "/common/maneuver_overrides");
+        if (isIndexed(index, "/common/maneuver_overrides"))
+            std::tie(m_maneuver_overrides, m_maneuver_override_node_sequences) =
+                make_maneuver_overrides_views(index, "/common/maneuver_overrides");
     }
 
   public:
@@ -511,6 +512,12 @@ class ContiguousInternalMemoryDataFacadeBase : public BaseDataFacade
         return intersection_bearings_view->GetBearingClass(node_based_node_id);
     }
 
+    std::size_t GetBearingCount(const NodeID node) const override final
+    {
+        CHECK_DATASET_DISABLED(intersection_bearings_view, DATASET_INTERSECTION_BEARINGS);
+        return intersection_bearings_view->GetBearingRange(node).size();
+    }
+
     osrm::guidance::TurnBearing PreTurnBearing(const EdgeID edge_based_edge_id) const override final
     {
         CHECK_DATASET_DISABLED(turn_data, DATASET_TURN_DATA);
@@ -535,7 +542,7 @@ class ContiguousInternalMemoryDataFacadeBase : public BaseDataFacade
     bool HasLaneData(const EdgeID edge_based_edge_id) const override final
     {
         CHECK_DATASET_DISABLED(turn_data, DATASET_TURN_DATA);
-        return turn_data->HasLaneData(edge_based_edge_id);
+        return m_lane_tuple_id_pairs && turn_data->HasLaneData(edge_based_edge_id);
     }
 
     util::guidance::LaneTupleIdPair

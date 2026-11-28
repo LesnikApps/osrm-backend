@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-FROM debian:trixie-slim AS builder
+FROM debian:trixie-slim AS dependencies
 ARG DOCKER_TAG
 ARG BUILD_CONCURRENCY
 # Pinned vcpkg baseline; keep in sync with vcpkg-configuration.json at the repo root.
@@ -68,11 +68,14 @@ RUN --mount=type=cache,target=/root/.cache/vcpkg/archives,sharing=locked \
 
 # Now copy the rest of the source tree. This layer is the one that gets
 # invalidated by code changes — everything above stays cached.
+FROM dependencies AS builder
+ARG OSRM_CPU_TUNE
+ARG OSRM_ENABLE_LTO=ON
 COPY . /src
 
 RUN --mount=type=cache,target=/root/.ccache \
     NPROC=${BUILD_CONCURRENCY:-$(nproc)} && \
-    export CXXFLAGS="-Wno-array-bounds -Wno-uninitialized -Wno-stringop-overflow" && \
+    case "$TARGETARCH" in amd64) export CXXFLAGS="-mtune=${OSRM_CPU_TUNE:-cascadelake}" ;; *) test -z "$OSRM_CPU_TUNE" ;; esac && \
     export CCACHE_DIR=/root/.ccache && \
     export CCACHE_MAXSIZE=2G && \
     export CCACHE_COMPRESSLEVEL=6 && \
@@ -89,14 +92,14 @@ RUN --mount=type=cache,target=/root/.ccache \
         -DCMAKE_TOOLCHAIN_FILE=${VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake \
         -DCMAKE_BUILD_TYPE=${BUILD_TYPE} \
         -DENABLE_ASSERTIONS=${ENABLE_ASSERTIONS} \
-        -DENABLE_LTO=On \
+        -DENABLE_LTO="$OSRM_ENABLE_LTO" \
         -DBUILD_SHARED_LIBS=OFF \
         -DDUDELKA_CH_MMAP_ONLY=ON \
         -DOSRM_BUILD_TESTING=OFF \
         -DOSRM_BUILD_BENCHMARKS=OFF \
         -DCMAKE_C_COMPILER_LAUNCHER=ccache \
         -DCMAKE_CXX_COMPILER_LAUNCHER=ccache && \
-    cmake --build . --parallel "${NPROC}" --target osrm-extract osrm-contract osrm-partition osrm-routed && \
+    cmake --build . --parallel "${NPROC}" --target osrm-extract osrm-contract osrm-partition osrm-customize osrm-routed && \
     ccache -s && \
     # Copy the TBB shared lib out of vcpkg so the runstage image can load it
     # without bringing in the whole vcpkg tree. Boost, expat, bzip2, lua, etc.
@@ -106,7 +109,7 @@ RUN --mount=type=cache,target=/root/.ccache \
     mkdir -p /opt/vcpkg-runtime-libs && \
     find vcpkg_installed -name 'libtbb*.so*' -exec cp -a {} /opt/vcpkg-runtime-libs/ \; && \
     mkdir -p /opt/bin /opt/licenses && \
-    cp osrm-extract osrm-contract osrm-partition osrm-routed /opt/bin/ && \
+    cp osrm-extract osrm-contract osrm-partition osrm-customize osrm-routed /opt/bin/ && \
     strip /opt/bin/* && \
     cp ../LICENSE.TXT /opt/licenses/OSRM-LICENSE.TXT && \
     find vcpkg_installed -path '*/share/*/copyright' -type f -exec sh -c 'for file do name=$(basename "$(dirname "$file")"); cp "$file" "/opt/licenses/$name"; done' sh {} + && \
@@ -125,11 +128,12 @@ WORKDIR /data
 
 FROM runtime-base AS runtime
 COPY --from=builder /opt/bin/osrm-routed /usr/local/bin/osrm-routed
+COPY --from=builder /opt/OSRM_GITSHA /opt/OSRM_GITSHA
 RUN osrm-routed --help
 EXPOSE 5000
 
 FROM runtime AS tools
-COPY --from=builder /opt/bin/osrm-extract /opt/bin/osrm-contract /opt/bin/osrm-partition /usr/local/bin/
+COPY --from=builder /opt/bin/osrm-extract /opt/bin/osrm-contract /opt/bin/osrm-partition /opt/bin/osrm-customize /usr/local/bin/
 COPY --from=builder /opt/foot.lua /opt/foot.lua
 COPY --from=builder /opt/lib/ /opt/lib/
 RUN osrm-extract --help && osrm-contract --help && osrm-partition --help

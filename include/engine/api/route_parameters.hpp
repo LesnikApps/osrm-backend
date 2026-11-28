@@ -75,6 +75,12 @@ struct RouteParameters : public BaseParameters
         Speed = 0x20,
         All = Duration | Nodes | Distance | Weight | Datasources | Speed
     };
+    enum class SmartSnap
+    {
+        None,
+        InitialPair,
+        LastWaypoint
+    };
 
     RouteParameters() = default;
 
@@ -175,6 +181,9 @@ struct RouteParameters : public BaseParameters
     OverviewType overview = OverviewType::Simplified;
     std::optional<bool> continue_straight;
     std::vector<std::size_t> waypoints;
+    bool compact = false;
+    bool navigation_stress = false;
+    SmartSnap smart_snap = SmartSnap::None;
 
     bool operator==(const RouteParameters &) const = default;
 
@@ -186,7 +195,17 @@ struct RouteParameters : public BaseParameters
             std::all_of(waypoints.begin(),
                         waypoints.end(),
                         [this](const auto &w) { return w < coordinates.size(); });
-        return coordinates_ok && base_params_ok && valid_waypoints;
+        const auto compact_options_ok =
+            compact ? (!steps && !annotations && annotations_type == AnnotationsType::None &&
+                       geometries == GeometriesType::Polyline6 && overview == OverviewType::Full &&
+                       waypoints.empty())
+                    : (!navigation_stress && smart_snap == SmartSnap::None);
+        const auto smart_snap_options_ok =
+            smart_snap == SmartSnap::None ||
+            (bearings.empty() && radiuses.empty() && approaches.empty() &&
+             snapping == SnappingType::Default);
+        return coordinates_ok && base_params_ok && valid_waypoints && compact_options_ok &&
+               smart_snap_options_ok;
     }
 };
 

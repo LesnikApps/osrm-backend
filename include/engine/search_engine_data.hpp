@@ -30,7 +30,7 @@ struct HeapData
     /* explicit */ HeapData(NodeID p) : parent(p) {}
 };
 
-struct ManyToManyHeapData : HeapData
+struct ManyToManyHeapData
 {
     EdgeDuration duration;
     EdgeDistance distance;
@@ -44,25 +44,25 @@ struct ManyToManyHeapData : HeapData
     // is what says so. A walk charged at both ends lifts the sum back above zero and hides
     // it, and the cell then comes out short by the stretch in between.
     EdgeWeight approach;
-    ManyToManyHeapData(NodeID p,
+    ManyToManyHeapData(NodeID,
                        EdgeDuration duration,
                        EdgeDistance distance,
                        EdgeWeight approach = EdgeWeight{0})
-        : HeapData(p), duration(duration), distance(distance), approach(approach)
+        : duration(duration), distance(distance), approach(approach)
     {
     }
 };
 
 template <> struct SearchEngineData<routing_algorithms::ch::Algorithm>
 {
-    using QueryHeap = util::
-        QueryHeap<NodeID, NodeID, EdgeWeight, HeapData, util::UnorderedMapStorage<NodeID, int>>;
+    using QueryHeap =
+        util::QueryHeap<NodeID, NodeID, EdgeWeight, HeapData, util::FlatMapStorage<NodeID, int>>;
 
     using ManyToManyQueryHeap = util::QueryHeap<NodeID,
                                                 NodeID,
                                                 EdgeWeight,
                                                 ManyToManyHeapData,
-                                                util::UnorderedMapStorage<NodeID, int>>;
+                                                util::FlatMapStorage<NodeID, int>>;
 
     using SearchEngineHeapPtr = std::unique_ptr<QueryHeap>;
 

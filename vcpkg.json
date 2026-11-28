@@ -23,6 +23,7 @@
     "boost-spirit",
     "boost-test",
     "boost-tokenizer",
+    "boost-unordered",
     "tbb",
     "expat",
     "bzip2",

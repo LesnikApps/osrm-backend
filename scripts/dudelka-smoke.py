@@ -17,17 +17,20 @@ def docker(*args):
 
 def fixture():
     nodes = [(3.000, 45.000), (3.001, 45.000), (3.002, 45.000),
-             (3.001, 45.001), (3.003, 45.000)]
+             (3.001, 45.001), (3.003, 45.000), (3.000, 45.0015),
+             (3.002, 45.0002), (3.020, 45.000), (3.021, 45.000)]
     lines = ['<?xml version="1.0" encoding="UTF-8"?>',
              '<osm version="0.6" generator="dudelka-smoke">']
     lines += [f'<node id="{i}" version="1" lon="{lon}" lat="{lat}"/>'
               for i, (lon, lat) in enumerate(nodes, 1)]
-    for i, refs in enumerate([(1, 2, 3, 5), (2, 4)], 10):
+    for i, refs in enumerate([(1, 2, 3, 5), (2, 4), (1, 6, 7)], 10):
         lines.append(f'<way id="{i}" version="1">')
         lines += [f'<nd ref="{ref}"/>' for ref in refs]
         lines += ['<tag k="highway" v="footway"/>',
                   '<tag k="name" v="Test path"/>', '</way>']
-    lines.append('</osm>')
+    lines += ['<way id="99" version="1"><nd ref="8"/><nd ref="9"/>',
+              '<tag k="highway" v="footway"/><tag k="foot" v="no"/></way>',
+              '</osm>']
     return "\n".join(lines)
 
 
@@ -59,6 +62,10 @@ def run_smoke(tools, runtime):
         mount = str(Path(tmp).resolve()) + ":/data"
         docker("run", "--rm", "-v", mount, tools, "osrm-extract",
                "-t", "1", "-p", "/opt/foot.lua", "/data/tiny.osm")
+        docker("run", "--rm", "-v", mount, tools, "osrm-partition",
+               "--ch-only", "-t", "1", "/data/tiny.osrm")
+        assert not (Path(tmp) / "tiny.osrm.partition").exists()
+        assert not (Path(tmp) / "tiny.osrm.cells").exists()
         docker("run", "--rm", "-v", mount, tools, "osrm-contract",
                "-t", "1", "/data/tiny.osrm")
         # Deliberately invalid unused MLD/partition shards must not be opened by CH.
@@ -115,11 +122,46 @@ def run_smoke(tools, runtime):
                            roundtrip="false", source="first", destination="last",
                            geometries="polyline", steps="false")
             assert [w["waypoint_index"] for w in trip["waypoints"]] == [0, 1, 2]
+            ordered = request(base, "trip", "3.000,45.000;3.001,45.001;3.003,45.000",
+                              roundtrip="false", source="first", destination="last",
+                              order_only="true")
+            assert ordered == {"code": "Ok", "order": [0, 1, 2]}
+
+            compact_options = dict(overview="full", geometries="polyline6", compact="true",
+                                   navigation_stress="true")
+            for route_points in (coords, "3.001,45;3.003,45",
+                                 "3.000,45;3.001,45;3.003,45",
+                                 "3.000,45;3.003,45;3.000,45"):
+                compact = request(base, "route", route_points, **compact_options)
+                plain = request(base, "route", route_points,
+                                overview="full", geometries="polyline6", annotations="distance")
+                leg_offsets = [0]
+                for leg in plain["routes"][0]["legs"]:
+                    leg_offsets.append(leg_offsets[-1] + len(leg["annotation"]["distance"]))
+                assert compact["geometry"] == plain["routes"][0]["geometry"]
+                assert compact["leg_offsets"] == leg_offsets
+                assert compact["leg_distances"] == [leg["distance"] for leg in plain["routes"][0]["legs"]]
+                guided = request(base, "route", route_points, **options)["routes"][0]
+                expected = {tuple(round(x, 5) for x in inter["location"]) for leg in guided["legs"]
+                            for step in leg["steps"] for inter in step["intersections"]
+                            if len(inter["bearings"]) >= 3}
+                assert compact["navigation_stress"] == len(expected), (route_points, compact, expected)
+
+            for start, snap in (("3.000,45", "initial_pair"),
+                                ("3.000,45;3.001,45", "last_waypoint")):
+                detour = start + ";3.002,45.00018"
+                baseline = request(base, "route", detour, **compact_options)
+                smarter = request(base, "route", detour, smart_snap=snap, **compact_options)
+                assert smarter["distance"] < baseline["distance"] - 150, (snap, baseline, smarter)
+                assert smarter["input_waypoints"][-1] == [3.002, 45.0]
             probe = request(base, "route", coords, overview="false", steps="false",
                             alternatives="false")
             assert probe["routes"][0]["duration"] == route["duration"]
             rejected(base, "/match/v1/foot/" + coords, "InvalidService")
             rejected(base, "/tile/v1/foot/tile(0,0,0).mvt", "InvalidService")
+            rejected(base, "/route/v1/foot/3.020,45;3.021,45?"
+                     "compact=true&overview=full&geometries=polyline6&radiuses=40;40",
+                     "NoSegment")
             rejected(base, "/route/v1/foot/" + coords + "?alternatives=true",
                      "NotImplemented")
             rejected(base, "/route/v1/foot/" + coords + "?alternatives=2",
@@ -159,24 +201,28 @@ def run_smoke(tools, runtime):
             raise
         finally:
             docker("rm", "-f", cid)
+        for suffix in ("tld", "tls", "maneuver_overrides"):
+            (Path(tmp) / ("tiny.osrm." + suffix)).unlink()
+        docker("run", "--rm", "-v", mount + ":ro", runtime, "osrm-routed",
+               "--disable-feature-dataset=GUIDANCE_DETAILS", "--trial=1", "/data/tiny.osrm")
         subprocess.run(["docker", "run", "--rm", "--entrypoint", "sh", runtime,
                         "-ec", "command -v osrm-routed; "
                         "for bin in osrm-extract osrm-contract osrm-partition "
                         "osrm-customize osrm-datastore; do "
                         "if command -v \"$bin\"; then exit 1; fi; done"], check=True)
         subprocess.run(["docker", "run", "--rm", "--entrypoint", "sh", tools,
-                        "-ec", "for bin in osrm-extract osrm-contract osrm-partition "
+                        "-ec", "for bin in osrm-extract osrm-contract osrm-partition osrm-customize "
                         "osrm-routed; do command -v \"$bin\"; done; "
                         "test -f /opt/foot.lua; test -d /opt/lib; "
                         "test ! -e /opt/car.lua; test ! -e /opt/bicycle.lua; "
-                        "for bin in osrm-customize osrm-datastore; do "
+                        "for bin in osrm-datastore; do "
                         "if command -v \"$bin\"; then exit 1; fi; done"], check=True)
         print("Dudelka CH HTTP and image smoke test passed")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--tools", default="dudelka-osrm:tools")
-    parser.add_argument("--runtime", default="dudelka-osrm:runtime")
+    parser.add_argument("--tools", default="dudelka-osrm-tools:local")
+    parser.add_argument("--runtime", default="dudelka-osrm-runtime:local")
     args = parser.parse_args()
     run_smoke(args.tools, args.runtime)

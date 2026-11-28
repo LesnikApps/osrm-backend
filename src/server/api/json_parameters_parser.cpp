@@ -346,6 +346,31 @@ bool parseRouteParameters(const rj::Value &doc,
         params.steps = it->value.GetBool();
     }
 
+    if (const auto it = doc.FindMember("compact"); it != doc.MemberEnd())
+    {
+        if (!it->value.IsBool())
+            return fail(error, "compact must be a boolean");
+        params.compact = it->value.GetBool();
+    }
+    if (const auto it = doc.FindMember("navigation_stress"); it != doc.MemberEnd())
+    {
+        if (!it->value.IsBool())
+            return fail(error, "navigation_stress must be a boolean");
+        params.navigation_stress = it->value.GetBool();
+    }
+    if (const auto it = doc.FindMember("smart_snap"); it != doc.MemberEnd())
+    {
+        if (!it->value.IsString())
+            return fail(error, "smart_snap must be a string");
+        const std::string_view value{it->value.GetString(), it->value.GetStringLength()};
+        if (value == "initial_pair")
+            params.smart_snap = RouteParameters::SmartSnap::InitialPair;
+        else if (value == "last_waypoint")
+            params.smart_snap = RouteParameters::SmartSnap::LastWaypoint;
+        else if (value != "none")
+            return fail(error, "invalid smart_snap value");
+    }
+
     if (const auto it = doc.FindMember("alternatives"); it != doc.MemberEnd())
     {
         if (it->value.IsBool())

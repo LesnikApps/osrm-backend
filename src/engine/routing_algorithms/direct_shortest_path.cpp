@@ -22,8 +22,6 @@ InternalRouteResult directShortestPathSearch(SearchEngineData<ch::Algorithm> &en
     engine_working_data.InitializeOrClearFirstThreadLocalStorage(facade.GetNumberOfNodes());
     auto &forward_heap = *engine_working_data.forward_heap_1;
     auto &reverse_heap = *engine_working_data.reverse_heap_1;
-    forward_heap.Clear();
-    reverse_heap.Clear();
 
     EdgeWeight weight = INVALID_EDGE_WEIGHT;
     std::vector<NodeID> packed_leg;

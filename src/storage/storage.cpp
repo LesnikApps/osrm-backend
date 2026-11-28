@@ -225,7 +225,7 @@ Storage::Storage(StorageConfig config_) : config(std::move(config_)), m_native_t
             m_native_turn_data |= reader.HasEntry(entry);
         }
     }
-    if (m_native_turn_data)
+    if (m_native_turn_data && !config.ch_only)
         for (const auto &[suffix, entry] : {std::pair{".osrm.mldgr", "/common/turn_penalty/weight"},
                                             std::pair{".osrm.hsgr", "/ch/turn_penalty/weight"}})
         {
@@ -364,20 +364,25 @@ std::vector<std::pair<bool, std::filesystem::path>> Storage::GetStaticFiles()
         {std::filesystem::exists(config.GetPath(".osrm.openareas")),
          config.GetPath(".osrm.openareas.ramIndex")},
         {IS_REQUIRED, config.GetPath(".osrm.ebg_nodes")},
-        {IS_REQUIRED, config.GetPath(".osrm.maneuver_overrides")},
         {IS_REQUIRED, config.GetPath(".osrm.nbg_nodes")},
         {IS_REQUIRED, config.GetPath(".osrm.ramIndex")},
         {IS_REQUIRED, config.GetPath(".osrm.properties")},
         {IS_REQUIRED, config.GetPath(".osrm.timestamp")}};
 
     if (config.ch_only)
-        std::erase_if(files, [&](const auto &file)
-        {
-            return file.second == config.GetPath(".osrm.cells") ||
-                   file.second == config.GetPath(".osrm.partition");
-        });
+        std::erase_if(files,
+                      [&](const auto &file)
+                      {
+                          return file.second == config.GetPath(".osrm.cells") ||
+                                 file.second == config.GetPath(".osrm.partition");
+                      });
 
-    for (const auto &file : {".osrm.edges", ".osrm.names", ".osrm.icd", ".osrm.tls", ".osrm.tld"})
+    for (const auto &file : {".osrm.edges",
+                             ".osrm.names",
+                             ".osrm.icd",
+                             ".osrm.tls",
+                             ".osrm.tld",
+                             ".osrm.maneuver_overrides"})
     {
         if (config.IsRequiredConfiguredInput(file))
         {
@@ -411,11 +416,12 @@ std::vector<std::pair<bool, std::filesystem::path>> Storage::GetUpdatableFiles()
         {IS_REQUIRED, config.GetPath(".osrm.turn_duration_penalties")}};
 
     if (config.ch_only)
-        std::erase_if(files, [&](const auto &file)
-        {
-            return file.second == config.GetPath(".osrm.mldgr") ||
-                   file.second == config.GetPath(".osrm.cell_metrics");
-        });
+        std::erase_if(files,
+                      [&](const auto &file)
+                      {
+                          return file.second == config.GetPath(".osrm.mldgr") ||
+                                 file.second == config.GetPath(".osrm.cell_metrics");
+                      });
 
     for (const auto &file : files)
     {

@@ -12,6 +12,16 @@ namespace osrm::engine::routing_algorithms
 namespace ch
 {
 
+struct Bucket
+{
+    NodeID middle_node;
+    unsigned column_index;
+    EdgeWeight weight;
+    EdgeDuration duration;
+    EdgeDistance distance;
+    EdgeWeight approach;
+};
+
 // The test is on weight minus approach, not on weight. A source and a target on one
 // edge-based node with the target the earlier of the two need a loop to get from one to
 // the other, and the graph part of the weight going negative is what says so. The walk
@@ -100,11 +110,10 @@ void forwardRoutingStep(const DataFacade<Algorithm> &facade,
                         const std::size_t row_index,
                         const std::size_t number_of_targets,
                         SearchEngineData<Algorithm>::ManyToManyQueryHeap &query_heap,
-                        const std::vector<NodeBucket> &search_space_with_buckets,
+                        const std::vector<Bucket> &search_space_with_buckets,
                         std::vector<EdgeWeight> &weights_table,
                         std::vector<EdgeDuration> &durations_table,
                         std::vector<EdgeDistance> &distances_table,
-                        std::vector<NodeID> &middle_nodes_table,
                         const PhantomNodeCandidates &candidates)
 {
     // Take a copy of the extracted node because otherwise could be modified later if toHeapNode is
@@ -112,11 +121,9 @@ void forwardRoutingStep(const DataFacade<Algorithm> &facade,
     const auto heapNode = query_heap.DeleteMinGetHeapNode();
 
     // Check if each encountered node has an entry
-    const auto &bucket_list = std::equal_range(search_space_with_buckets.begin(),
-                                               search_space_with_buckets.end(),
-                                               heapNode.node,
-                                               NodeBucket::Compare());
-    for (const auto &current_bucket : std::ranges::subrange(bucket_list.first, bucket_list.second))
+    const auto buckets = std::ranges::equal_range(
+        search_space_with_buckets, heapNode.node, std::ranges::less{}, &Bucket::middle_node);
+    for (const auto &current_bucket : buckets)
     {
         // Get target id from bucket entry
         const auto column_index = current_bucket.column_index;
@@ -148,7 +155,6 @@ void forwardRoutingStep(const DataFacade<Algorithm> &facade,
                 current_weight = std::min(current_weight, new_weight);
                 current_duration = std::min(current_duration, new_duration);
                 current_distance = std::min(current_distance, new_distance);
-                middle_nodes_table[row_index * number_of_targets + column_index] = heapNode.node;
             }
         }
         else if (std::tie(new_weight, new_duration) < std::tie(current_weight, current_duration))
@@ -156,7 +162,6 @@ void forwardRoutingStep(const DataFacade<Algorithm> &facade,
             current_weight = new_weight;
             current_duration = new_duration;
             current_distance = new_distance;
-            middle_nodes_table[row_index * number_of_targets + column_index] = heapNode.node;
         }
     }
 
@@ -166,7 +171,7 @@ void forwardRoutingStep(const DataFacade<Algorithm> &facade,
 void backwardRoutingStep(const DataFacade<Algorithm> &facade,
                          const unsigned column_index,
                          SearchEngineData<Algorithm>::ManyToManyQueryHeap &query_heap,
-                         std::vector<NodeBucket> &search_space_with_buckets,
+                         std::vector<Bucket> &search_space_with_buckets,
                          const PhantomNodeCandidates &candidates)
 {
     // Take a copy (no ref &) of the extracted node because otherwise could be modified later if
@@ -175,7 +180,6 @@ void backwardRoutingStep(const DataFacade<Algorithm> &facade,
 
     // Store settled nodes in search space bucket
     search_space_with_buckets.emplace_back(heapNode.node,
-                                           heapNode.data.parent,
                                            column_index,
                                            heapNode.weight,
                                            heapNode.data.duration,
@@ -204,9 +208,7 @@ manyToManySearch(SearchEngineData<ch::Algorithm> &engine_working_data,
     std::vector<EdgeDuration> durations_table(number_of_entries, MAXIMAL_EDGE_DURATION);
     std::vector<EdgeDistance> distances_table(calculate_distance ? number_of_entries : 0,
                                               MAXIMAL_EDGE_DISTANCE);
-    std::vector<NodeID> middle_nodes_table(number_of_entries, SPECIAL_NODEID);
-
-    std::vector<NodeBucket> search_space_with_buckets;
+    std::vector<ch::Bucket> search_space_with_buckets;
 
     // Populate buckets with paths from all accessible nodes to destinations via backward searches
     for (std::uint32_t column_index = 0; column_index < target_indices.size(); ++column_index)
@@ -228,7 +230,12 @@ manyToManySearch(SearchEngineData<ch::Algorithm> &engine_working_data,
     }
 
     // Order lookup buckets
-    std::sort(search_space_with_buckets.begin(), search_space_with_buckets.end());
+    std::ranges::sort(search_space_with_buckets,
+                      [](const auto &a, const auto &b)
+                      {
+                          return std::tie(a.middle_node, a.column_index) <
+                                 std::tie(b.middle_node, b.column_index);
+                      });
 
     // Find shortest paths from sources to all accessible nodes
     for (std::uint32_t row_index = 0; row_index < source_indices.size(); ++row_index)
@@ -253,7 +260,6 @@ manyToManySearch(SearchEngineData<ch::Algorithm> &engine_working_data,
                                weights_table,
                                durations_table,
                                distances_table,
-                               middle_nodes_table,
                                source_candidates);
         }
     }

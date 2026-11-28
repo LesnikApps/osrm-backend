@@ -31,6 +31,10 @@ inline const auto roundtrip_rule =
     x3::lit("roundtrip=") >
     x3::bool_[([](auto &ctx) { x3::get<params_tag>(ctx).get().roundtrip = x3::_attr(ctx); })];
 
+inline const auto order_only_rule =
+    x3::lit("order_only=") >
+    x3::bool_[([](auto &ctx) { x3::get<params_tag>(ctx).get().order_only = x3::_attr(ctx); })];
+
 inline const auto source_rule =
     x3::lit("source=") >
     source_type[([](auto &ctx) { x3::get<params_tag>(ctx).get().source = x3::_attr(ctx); })];
@@ -43,7 +47,9 @@ inline const auto destination_rule =
 // Trip root rule
 inline const auto root_rule = x3::rule<struct trip_root_tag>{"trip_root"} =
     base_grammar::query_rule > base_grammar::format_rule >
-    -('?' > (roundtrip_rule | source_rule | destination_rule | route_grammar::route_options) % '&');
+    -('?' > (roundtrip_rule | source_rule | destination_rule | order_only_rule |
+             route_grammar::route_options) %
+                '&');
 
 } // namespace osrm::server::api::trip_grammar
 

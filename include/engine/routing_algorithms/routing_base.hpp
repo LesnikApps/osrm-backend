@@ -198,34 +198,48 @@ void annotatePath(const FacadeT &facade,
     BOOST_ASSERT(endpoints.target_phantom.forward_segment_id.id == target_node_id ||
                  endpoints.target_phantom.reverse_segment_id.id == target_node_id);
 
-    // datastructures to hold extracted data from geometry
-    std::vector<NodeID> id_vector;
-    std::vector<SegmentWeight> weight_vector;
-    std::vector<SegmentDuration> duration_vector;
-    std::vector<DatasourceID> datasource_vector;
-
-    const auto get_segment_geometry = [&](const auto geometry_index)
+    // Segment ranges borrow the mapped geometry. Decode only entries on the route.
+    const auto append_geometry = [&](GeometryID geometry, NodeID node_id, auto indices)
     {
-        const auto copy = [](auto &vector, const auto range)
+        const auto append = [&](const auto &nodes,
+                                const auto &weights,
+                                const auto &durations,
+                                const auto &datasources)
         {
-            vector.resize(range.size());
-            std::copy(range.begin(), range.end(), vector.begin());
+            BOOST_ASSERT(weights.size() + 1 == nodes.size());
+            BOOST_ASSERT(durations.size() == weights.size());
+            BOOST_ASSERT(datasources.size() == weights.size());
+            const auto [start, end] = indices(weights.size());
+            const bool forward = start < end;
+            for (auto i = start; i != end; forward ? ++i : --i)
+            {
+                BOOST_ASSERT(i < weights.size());
+                unpacked_path.push_back(PathData{node_id,
+                                                 nodes[forward ? i + 1 : i - 1],
+                                                 alias_cast<EdgeWeight>(weights[i]),
+                                                 {0},
+                                                 alias_cast<EdgeDuration>(durations[i]),
+                                                 {0},
+                                                 datasources[i],
+                                                 std::nullopt});
+            }
         };
-
-        if (geometry_index.forward)
-        {
-            copy(id_vector, facade.GetUncompressedForwardGeometry(geometry_index.id));
-            copy(weight_vector, facade.GetUncompressedForwardWeights(geometry_index.id));
-            copy(duration_vector, facade.GetUncompressedForwardDurations(geometry_index.id));
-            copy(datasource_vector, facade.GetUncompressedForwardDatasources(geometry_index.id));
-        }
+        if (geometry.forward)
+            append(facade.GetUncompressedForwardGeometry(geometry.id),
+                   facade.GetUncompressedForwardWeights(geometry.id),
+                   facade.GetUncompressedForwardDurations(geometry.id),
+                   facade.GetUncompressedForwardDatasources(geometry.id));
         else
-        {
-            copy(id_vector, facade.GetUncompressedReverseGeometry(geometry_index.id));
-            copy(weight_vector, facade.GetUncompressedReverseWeights(geometry_index.id));
-            copy(duration_vector, facade.GetUncompressedReverseDurations(geometry_index.id));
-            copy(datasource_vector, facade.GetUncompressedReverseDatasources(geometry_index.id));
-        }
+            append(facade.GetUncompressedReverseGeometry(geometry.id),
+                   facade.GetUncompressedReverseWeights(geometry.id),
+                   facade.GetUncompressedReverseDurations(geometry.id),
+                   facade.GetUncompressedReverseDatasources(geometry.id));
+    };
+
+    const auto segment_index = [](std::size_t count, const PhantomNode &phantom, bool reverse)
+    {
+        const auto position = static_cast<std::size_t>(phantom.fwd_segment_position);
+        return reverse ? count - position - 1 : position;
     };
 
     auto node_from = unpacked_nodes.begin(), node_last = std::prev(unpacked_nodes.end());
@@ -235,42 +249,18 @@ void annotatePath(const FacadeT &facade,
         const auto turn_id = edge_data.turn_id; // edge-based graph edge index
         const auto node_id = *node_from;        // edge-based graph node index
 
-        const auto geometry_index = facade.GetGeometryIndex(node_id);
-        get_segment_geometry(geometry_index);
-
-        BOOST_ASSERT(!id_vector.empty());
-        BOOST_ASSERT(!datasource_vector.empty());
-        BOOST_ASSERT(weight_vector.size() + 1 == id_vector.size());
-        BOOST_ASSERT(duration_vector.size() + 1 == id_vector.size());
-
-        const bool is_first_segment = unpacked_path.empty();
-
-        std::size_t start_index = 0;
-        if (is_first_segment)
-        {
-            unsigned short segment_position = endpoints.source_phantom.fwd_segment_position;
-            if (start_traversed_in_reverse)
-            {
-                segment_position =
-                    weight_vector.size() - endpoints.source_phantom.fwd_segment_position - 1;
-            }
-            BOOST_ASSERT(segment_position >= 0);
-            start_index = static_cast<std::size_t>(segment_position);
-        }
-        const std::size_t end_index = weight_vector.size();
-
-        BOOST_ASSERT(start_index < end_index);
-        for (std::size_t segment_idx = start_index; segment_idx < end_index; ++segment_idx)
-        {
-            unpacked_path.push_back(PathData{node_id,
-                                             id_vector[segment_idx + 1],
-                                             alias_cast<EdgeWeight>(weight_vector[segment_idx]),
-                                             {0},
-                                             alias_cast<EdgeDuration>(duration_vector[segment_idx]),
-                                             {0},
-                                             datasource_vector[segment_idx],
-                                             std::nullopt});
-        }
+        append_geometry(facade.GetGeometryIndex(node_id),
+                        node_id,
+                        [&](std::size_t size)
+                        {
+                            const auto start = unpacked_path.empty()
+                                                   ? segment_index(size,
+                                                                   endpoints.source_phantom,
+                                                                   start_traversed_in_reverse)
+                                                   : 0;
+                            BOOST_ASSERT(start < size);
+                            return std::pair{start, size};
+                        });
         BOOST_ASSERT(!unpacked_path.empty());
 
         const auto turn_duration = facade.GetDurationPenaltyForEdgeID(turn_id);
@@ -283,51 +273,24 @@ void annotatePath(const FacadeT &facade,
         unpacked_path.back().turn_edge = turn_id;
     }
 
-    std::size_t start_index = 0, end_index = 0;
-    const auto source_geometry_id = facade.GetGeometryIndex(source_node_id).id;
     const auto target_geometry = facade.GetGeometryIndex(target_node_id);
-    const auto is_local_path = source_geometry_id == target_geometry.id && unpacked_path.empty();
+    const auto is_local_path =
+        unpacked_path.empty() && facade.GetGeometryIndex(source_node_id).id == target_geometry.id;
 
-    get_segment_geometry(target_geometry);
-
-    if (target_traversed_in_reverse)
-    {
-        if (is_local_path)
+    // The segment containing the destination is represented by the target phantom.
+    append_geometry(
+        target_geometry,
+        target_node_id,
+        [&](std::size_t size)
         {
-            start_index = weight_vector.size() - endpoints.source_phantom.fwd_segment_position - 1;
-        }
-        end_index = weight_vector.size() - endpoints.target_phantom.fwd_segment_position - 1;
-    }
-    else
-    {
-        if (is_local_path)
-        {
-            start_index = endpoints.source_phantom.fwd_segment_position;
-        }
-        end_index = endpoints.target_phantom.fwd_segment_position;
-    }
-
-    // Given the following compressed geometry:
-    // U---v---w---x---y---Z
-    //    s           t
-    // s: fwd_segment 0
-    // t: fwd_segment 3
-    // -> (U, v), (v, w), (w, x)
-    // note that (x, t) is _not_ included but needs to be added later.
-    for (std::size_t segment_idx = start_index; segment_idx != end_index;
-         (start_index < end_index ? ++segment_idx : --segment_idx))
-    {
-        BOOST_ASSERT(segment_idx < static_cast<std::size_t>(id_vector.size() - 1));
-        unpacked_path.push_back(
-            PathData{target_node_id,
-                     id_vector[start_index < end_index ? segment_idx + 1 : segment_idx - 1],
-                     alias_cast<EdgeWeight>(weight_vector[segment_idx]),
-                     {0},
-                     alias_cast<EdgeDuration>(duration_vector[segment_idx]),
-                     {0},
-                     datasource_vector[segment_idx],
-                     std::nullopt});
-    }
+            const auto start =
+                is_local_path
+                    ? segment_index(size, endpoints.source_phantom, target_traversed_in_reverse)
+                    : 0;
+            const auto end =
+                segment_index(size, endpoints.target_phantom, target_traversed_in_reverse);
+            return std::pair{start, end};
+        });
 
     if (!unpacked_path.empty())
     {

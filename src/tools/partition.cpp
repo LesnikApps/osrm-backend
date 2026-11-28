@@ -91,7 +91,10 @@ return_code parseArguments(int argc,
         ("threads,t",
          boost::program_options::value<unsigned int>(&config.requested_num_threads)
              ->default_value(std::thread::hardware_concurrency()),
-         "Number of threads to use")
+         "Number of threads to use")(
+            "ch-only",
+            boost::program_options::bool_switch(&config.ch_only),
+            "Renumber the graph for CH without writing MLD partition and cell files")
         //
         ("balance",
          boost::program_options::value<double>(&config.balance)->default_value(config.balance),

@@ -2,6 +2,7 @@
 #define OSRM_UTIL_QUERY_HEAP_HPP
 
 #include <boost/assert.hpp>
+#include <boost/unordered/unordered_flat_map.hpp>
 
 #include "compact_indexed_array.hpp"
 #include "d_ary_heap.hpp"
@@ -58,6 +59,25 @@ template <typename NodeID, typename Key> class UnorderedMapStorage
 
   private:
     std::unordered_map<NodeID, Key> nodes;
+};
+
+template <typename NodeID, typename Key> class FlatMapStorage
+{
+  public:
+    explicit FlatMapStorage(std::size_t) {}
+
+    Key &operator[](NodeID node) { return nodes[node]; }
+
+    Key peek_index(NodeID node) const
+    {
+        const auto it = nodes.find(node);
+        return it == nodes.end() ? std::numeric_limits<Key>::max() : it->second;
+    }
+
+    void Clear() { nodes.clear(); }
+
+  private:
+    boost::unordered_flat_map<NodeID, Key> nodes;
 };
 
 template <typename NodeID,

@@ -4,6 +4,7 @@
 #include "util/coordinate.hpp"
 
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace osrm::engine
@@ -15,37 +16,50 @@ std::int32_t decode_polyline_integer(std::string::const_iterator &first,
                                      std::string::const_iterator last);
 } // namespace detail
 using CoordVectorForwardIter = std::vector<util::Coordinate>::const_iterator;
+
+template <unsigned Precision> class PolylineEncoder
+{
+  public:
+    explicit PolylineEncoder(std::size_t size) { output.reserve(size * 4); }
+
+    void append(util::Coordinate coordinate)
+    {
+        constexpr double scale = Precision / COORDINATE_PRECISION;
+        const auto quantize = [](int value)
+        {
+            if constexpr (scale == 1.)
+                return value;
+            else
+                return static_cast<int>(std::round(value * scale));
+        };
+        const auto lat = quantize(static_cast<int>(coordinate.lat));
+        const auto lon = quantize(static_cast<int>(coordinate.lon));
+        detail::encode(lat - current_lat, output);
+        detail::encode(lon - current_lon, output);
+        current_lat = lat;
+        current_lon = lon;
+    }
+
+    std::string finish() && { return std::move(output); }
+
+  private:
+    std::string output;
+    int current_lat = 0;
+    int current_lon = 0;
+};
+
 // Encodes geometry into polyline format.
 // See: https://developers.google.com/maps/documentation/utilities/polylinealgorithm
 
 template <unsigned POLYLINE_PRECISION = 100000>
 std::string encodePolyline(CoordVectorForwardIter begin, CoordVectorForwardIter end)
 {
-    double coordinate_to_polyline = POLYLINE_PRECISION / COORDINATE_PRECISION;
-    auto size = std::distance(begin, end);
-    if (size == 0)
-    {
-        return {};
-    }
-
-    std::string output;
-    // just a guess that we will need ~4 bytes per coordinate to avoid reallocations
-    output.reserve(size * 4);
-
-    int current_lat = 0;
-    int current_lon = 0;
+    PolylineEncoder<POLYLINE_PRECISION> encoder(std::distance(begin, end));
     for (auto it = begin; it != end; ++it)
     {
-        const int lat_diff =
-            std::round(static_cast<int>(it->lat) * coordinate_to_polyline) - current_lat;
-        const int lon_diff =
-            std::round(static_cast<int>(it->lon) * coordinate_to_polyline) - current_lon;
-        detail::encode(lat_diff, output);
-        detail::encode(lon_diff, output);
-        current_lat += lat_diff;
-        current_lon += lon_diff;
+        encoder.append(*it);
     }
-    return output;
+    return std::move(encoder).finish();
 }
 
 // Decodes geometry from polyline format
