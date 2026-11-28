@@ -1,0 +1,25 @@
+name: Validate unused service removal
+
+on:
+  push:
+    branches: ['dudelka/verify-unused-services']
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+      - name: Inspect residual references
+        run: |
+          git grep -nE 'MatchParameters|TileParameters|AlternativePathSearch|HasMapMatching|HasGetTileTurns|InitializeOrClear(Second|Third|MapMatching)ThreadLocalStorage|max_(locations_map_matching|radius_map_matching|alternatives)' -- include src unit_tests fuzz || true
+          git grep -nE 'When I match|alternatives[[:space:]]*\|' -- features || true
+      - name: Build tools
+        run: docker build --platform linux/amd64 -f docker/Dockerfile-debian --build-arg BUILD_CONCURRENCY=2 --target tools -t dudelka-osrm:tools .
+      - name: Build runtime
+        run: docker build --platform linux/amd64 -f docker/Dockerfile-debian --build-arg BUILD_CONCURRENCY=2 --target runtime -t dudelka-osrm:runtime .
+      - name: Check HTTP and image contents
+        run: python3 scripts/dudelka-smoke.py
