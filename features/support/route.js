@@ -7,7 +7,7 @@ import { sendRequest, sendPostRequest } from './http.js';
 
 // Services that support the JSON POST API. Requests to these are additionally issued as a
 // POST and checked for equivalence with the GET response (see requestPath).
-const POST_SUPPORTED_SERVICES = new Set(['route', 'table', 'match', 'nearest']);
+const POST_SUPPORTED_SERVICES = new Set(['route', 'table', 'nearest']);
 
 export default class Route {
   constructor(world) {

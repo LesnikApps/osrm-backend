@@ -26,10 +26,18 @@ is made in this phase.
 
 ## Phase 2: engine dependency cleanup
 
+Match and Tile HTTP/C++ services, parsers and dedicated routing implementations
+are removed. Alternative route searches are removed; `alternatives=false` and
+`alternatives=0` remain accepted, positive requests return `NotImplemented`.
+The normal CH and MLD shortest-path and matrix searches are unchanged.
+Unused CH secondary/tertiary heaps and map-matching TLS heaps are removed.
+The MLD matching helper type and profile/storage fields remain for the MLD and
+serialization audit; this phase does not change the serialized graph contract.
+
+
 Keep Route, Nearest, Table, Trip, JSON, geometry, hints, distance annotations,
 R-tree, access rules, Lua preprocessing and intersection bearings (the Rust
-navigation-stress implementation reads step intersections). Audit and then
-exclude MLD runtime searches, Match, Tile, alternatives, shared/process-memory
+navigation-stress implementation reads step intersections). Next audit and exclude MLD runtime searches, shared/process-memory
 providers and FlatBuffers. Do not delete partitioner, guidance or storage code
 merely because a related endpoint is unused. The new master compact data path
 and common storage types require a fresh dependency audit. No claim of RAM

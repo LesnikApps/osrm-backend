@@ -1,5 +1,4 @@
 file(GLOB RTreeBenchmarkSources static_rtree.cpp)
-file(GLOB MatchBenchmarkSources match.cpp)
 file(GLOB AliasBenchmarkSources alias.cpp)
 file(GLOB PackedVectorBenchmarkSources packed_vector.cpp)
 
@@ -20,18 +19,6 @@ target_link_libraries(rtree-bench
 	${MAYBE_SHAPEFILE}
 	LibArchive::LibArchive)
 
-
-add_executable(match-bench
-	EXCLUDE_FROM_ALL
-	${MatchBenchmarkSources}
-	$<TARGET_OBJECTS:UTIL>)
-
-target_link_libraries(match-bench
-	osrm
-	${BOOST_BASE_LIBRARIES}
-	${CMAKE_THREAD_LIBS_INIT}
-	${TBB_LIBRARIES}
-	${MAYBE_SHAPEFILE})
 
 add_executable(route-bench
 	EXCLUDE_FROM_ALL
@@ -112,7 +99,6 @@ if(BUILD_AS_SUBPROJECT)
 	DEPENDS
 	rtree-bench
 	packedvector-bench
-	match-bench
 	route-bench
 	bench
   storage-bench
@@ -123,7 +109,6 @@ else()
 	DEPENDS
 	rtree-bench
 	packedvector-bench
-	match-bench
 	route-bench
 	bench
   storage-bench

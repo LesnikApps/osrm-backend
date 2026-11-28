@@ -17,10 +17,8 @@ namespace osrm::engine::plugins
 {
 
 ViaRoutePlugin::ViaRoutePlugin(int max_locations_viaroute,
-                               int max_alternatives,
                                std::optional<double> default_radius)
-    : BasePlugin(default_radius), max_locations_viaroute(max_locations_viaroute),
-      max_alternatives(max_alternatives)
+    : BasePlugin(default_radius), max_locations_viaroute(max_locations_viaroute)
 {
 }
 
@@ -56,14 +54,10 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
                      result);
     }
 
-    // Takes care of alternatives=n and alternatives=true
-    if ((route_parameters.number_of_alternatives > static_cast<unsigned>(max_alternatives)) ||
-        (route_parameters.alternatives && max_alternatives == 0))
+    // Keep accepting alternatives=false/0 for the existing HTTP client.
+    if (route_parameters.alternatives || route_parameters.number_of_alternatives > 0)
     {
-        return Error("TooBig",
-                     "Requested number of alternatives is higher than current maximum (" +
-                         std::to_string(max_alternatives) + ")",
-                     result);
+        return Error("NotImplemented", "Alternative routes are not supported", result);
     }
 
     if (!CheckAllCoordinates(route_parameters.coordinates))
@@ -97,23 +91,8 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
 
     api::RouteAPI route_api{facade, route_parameters};
 
-    // TODO: in v6 we should remove the boolean and only keep the number parameter.
-    // For now just force them to be in sync. and keep backwards compatibility.
-    const auto wants_alternatives =
-        (max_alternatives > 0) &&
-        (route_parameters.alternatives || route_parameters.number_of_alternatives > 0);
-    const auto number_of_alternatives = std::max(1u, route_parameters.number_of_alternatives);
-
     InternalManyRoutesResult routes;
-    // Alternatives do not support vias, only direct s,t queries supported
-    // See the implementation notes and high-level outline.
-    // https://github.com/Project-OSRM/osrm-backend/issues/3905
-    if (2 == snapped_phantoms.size() && algorithms.HasAlternativePathSearch() && wants_alternatives)
-    {
-        routes = algorithms.AlternativePathSearch({snapped_phantoms[0], snapped_phantoms[1]},
-                                                  number_of_alternatives);
-    }
-    else if (2 == snapped_phantoms.size() && algorithms.HasDirectShortestPathSearch())
+    if (2 == snapped_phantoms.size() && algorithms.HasDirectShortestPathSearch())
     {
         routes = algorithms.DirectShortestPathSearch({snapped_phantoms[0], snapped_phantoms[1]});
     }

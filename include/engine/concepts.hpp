@@ -18,13 +18,10 @@ namespace osrm::engine::routing_algorithms
  *  - routing_algorithms::name<Algorithm>() -> const char*
  *  - routing_algorithms::identifier<Algorithm>() -> const char*
  *  - trait templates (instantiable):
- *      HasAlternativePathSearch<Algorithm>
  *      HasShortestPathSearch<Algorithm>
  *      HasDirectShortestPathSearch<Algorithm>
- *      HasMapMatching<Algorithm>
  *      HasManyToManySearch<Algorithm>
  *      SupportsDistanceAnnotationType<Algorithm>
- *      HasGetTileTurns<Algorithm>
  *      HasExcludeFlags<Algorithm>
  *  - the above trait specializations must expose a compile-time ::value convertible to bool
  */
@@ -35,23 +32,17 @@ concept RoutingAlgorithm = requires {
     { identifier<T>() } -> std::convertible_to<const char *>;
 
     /* trait templates are instantiable */
-    typename HasAlternativePathSearch<T>;
     typename HasShortestPathSearch<T>;
     typename HasDirectShortestPathSearch<T>;
-    typename HasMapMatching<T>;
     typename HasManyToManySearch<T>;
     typename SupportsDistanceAnnotationType<T>;
-    typename HasGetTileTurns<T>;
     typename HasExcludeFlags<T>;
 
     /* trait values are usable as compile-time booleans */
-    { HasAlternativePathSearch<T>::value } -> std::convertible_to<bool>;
     { HasShortestPathSearch<T>::value } -> std::convertible_to<bool>;
     { HasDirectShortestPathSearch<T>::value } -> std::convertible_to<bool>;
-    { HasMapMatching<T>::value } -> std::convertible_to<bool>;
     { HasManyToManySearch<T>::value } -> std::convertible_to<bool>;
     { SupportsDistanceAnnotationType<T>::value } -> std::convertible_to<bool>;
-    { HasGetTileTurns<T>::value } -> std::convertible_to<bool>;
     { HasExcludeFlags<T>::value } -> std::convertible_to<bool>;
 } && IsRoutingAlgorithm<T>::value;
 

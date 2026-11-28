@@ -57,13 +57,6 @@ class BenchmarkRunner:
             selected_coords = random.sample(self.coordinates, num_coords)
             coords_str = ";".join([f"{coord[1]:.6f},{coord[0]:.6f}" for coord in selected_coords])
             return f"{host}/table/v1/driving/{coords_str}"
-        elif benchmark_name == 'match':
-            num_coords = random.randint(50, 100)
-            track_id = random.choice(self.track_ids)
-            track_coords = self.tracks[track_id][:num_coords]
-            coords_str = ";".join([f"{coord[1]:.6f},{coord[0]:.6f}" for coord in track_coords])
-            radiues_str = ";".join([f"{random.randint(5, 20)}" for _ in range(len(track_coords))])
-            return f"{host}/match/v1/driving/{coords_str}?steps=true&radiuses={radiues_str}"
         elif benchmark_name == 'nearest':
             coord = random.choice(self.coordinates)
             coord_str = f"{coord[1]:.6f},{coord[0]:.6f}"
@@ -95,7 +88,7 @@ def calculate_confidence_interval(data, min_is_best=True):
 def main():
     parser = argparse.ArgumentParser(description='Run GPS benchmark tests.')
     parser.add_argument('--host', type=str, required=True, help='Host URL')
-    parser.add_argument('--method', type=str, required=True, choices=['route', 'table', 'match', 'nearest', 'trip'], help='Benchmark method')
+    parser.add_argument('--method', type=str, required=True, choices=['route', 'table', 'nearest', 'trip'], help='Benchmark method')
     parser.add_argument('--num_requests', type=int, required=True, help='Number of requests to perform')
     parser.add_argument('--iterations', type=int, required=True, help='Number of iterations to run the benchmark')
     parser.add_argument('--gps_traces_file_path', type=str, required=True, help='Path to the GPS traces file')

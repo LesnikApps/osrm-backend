@@ -178,21 +178,12 @@ inline unsigned generateServerProgramOptions(const int argc,
         ("max-table-size",
          value<int>(&config.max_locations_distance_table)->default_value(100),
          "Max. locations supported in distance table query") //
-        ("max-matching-size",
-         value<int>(&config.max_locations_map_matching)->default_value(100),
-         "Max. locations supported in map matching query") //
         ("max-nearest-size",
          value<int>(&config.max_results_nearest)->default_value(100),
          "Max. results supported in nearest query") //
         ("max-nearest-locations",
          value<int>(&config.max_locations_nearest)->default_value(10),
          "Max. locations supported in nearest query") //
-        ("max-alternatives",
-         value<int>(&config.max_alternatives)->default_value(3),
-         "Max. number of alternatives supported in the MLD route query") //
-        ("max-matching-radius",
-         value<double>(&config.max_radius_map_matching)->default_value(-1.0),
-         "Max. radius size supported in map matching query. Default: unlimited.") //
         ("default-radius",
          value<double>(&config.default_radius)->default_value(-1.0),
          "Default radius size for queries. Default: unlimited.")(

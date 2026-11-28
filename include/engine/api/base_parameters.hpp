@@ -56,7 +56,7 @@ namespace osrm::engine::api
  *                its opposite
  *
  * \see OSRM, Coordinate, Hint, Bearing, RouteParameters, TableParameters,
- *      NearestParameters, TripParameters, MatchParameters and TileParameters
+ *      NearestParameters and TripParameters
  */
 struct BaseParameters
 {

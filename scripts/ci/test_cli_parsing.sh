@@ -159,15 +159,15 @@ assert_output_not_matches "routed/--algorithm bogus rejected before engine init"
 
 # --- "unlimited" double transform on routed --------------------------------
 
-assert_output_matches "routed/--max-matching-radius unlimited parses" \
+assert_output_matches "routed/--default-radius unlimited parses" \
     "Required files are missing" \
-    "$ROUTED" --max-matching-radius unlimited "$NONEXISTENT"
+    "$ROUTED" --default-radius unlimited "$NONEXISTENT"
 
-assert_exit_nonzero "routed/--max-matching-radius zzzz exits nonzero" \
-    "$ROUTED" --max-matching-radius zzzz "$NONEXISTENT"
-assert_output_not_matches "routed/--max-matching-radius zzzz rejected" \
+assert_exit_nonzero "routed/--default-radius zzzz exits nonzero" \
+    "$ROUTED" --default-radius zzzz "$NONEXISTENT"
+assert_output_not_matches "routed/--default-radius zzzz rejected" \
     "Required files are missing" \
-    "$ROUTED" --max-matching-radius zzzz "$NONEXISTENT"
+    "$ROUTED" --default-radius zzzz "$NONEXISTENT"
 
 # --- feature-dataset multitoken on routed ----------------------------------
 

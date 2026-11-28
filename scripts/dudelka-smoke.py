@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import time
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
@@ -38,6 +39,15 @@ def request(base, service, points, **options):
         data = json.load(response)
     assert data["code"] == "Ok", (url, data)
     return data
+
+
+def rejected(base, path, expected):
+    try:
+        with urlopen(base + path, timeout=5) as response:
+            data = json.load(response)
+    except HTTPError as error:
+        data = json.load(error)
+    assert data["code"] == expected, (path, data)
 
 
 def run_smoke(tools, runtime):
@@ -90,6 +100,15 @@ def run_smoke(tools, runtime):
             probe = request(base, "route", coords, overview="false", steps="false",
                             alternatives="false")
             assert probe["routes"][0]["duration"] == route["duration"]
+            rejected(base, "/match/v1/foot/" + coords, "InvalidService")
+            rejected(base, "/tile/v1/foot/tile(0,0,0).mvt", "InvalidService")
+            rejected(base, "/route/v1/foot/" + coords + "?alternatives=true",
+                     "NotImplemented")
+            rejected(base, "/route/v1/foot/" + coords + "?alternatives=2",
+                     "NotImplemented")
+            zero = request(base, "route", coords, alternatives=0,
+                           overview="false", steps="false")
+            assert zero["routes"][0]["weight"] == probe["routes"][0]["weight"]
         finally:
             docker("rm", "-f", cid)
         subprocess.run(["docker", "run", "--rm", "--entrypoint", "sh", runtime,

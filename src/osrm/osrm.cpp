@@ -2,7 +2,6 @@
 
 #include "storage/compact_dataset.hpp"
 #include "engine/algorithm.hpp"
-#include "engine/api/match_parameters.hpp"
 #include "engine/api/nearest_parameters.hpp"
 #include "engine/api/route_parameters.hpp"
 #include "engine/api/table_parameters.hpp"
@@ -100,27 +99,5 @@ Status OSRM::Trip(const engine::api::TripParameters &params, json::Object &json_
 engine::Status OSRM::Trip(const engine::api::TripParameters &params,
                           engine::api::ResultT &result) const
 { return engine_->Trip(params, result); }
-
-Status OSRM::Match(const engine::api::MatchParameters &params, json::Object &json_result) const
-{
-    osrm::engine::api::ResultT result = json::Object();
-    auto status = engine_->Match(params, result);
-    json_result = std::move(std::get<json::Object>(result));
-    return status;
-}
-
-Status OSRM::Match(const MatchParameters &params, engine::api::ResultT &result) const
-{ return engine_->Match(params, result); }
-
-Status OSRM::Tile(const engine::api::TileParameters &params, std::string &str_result) const
-{
-    osrm::engine::api::ResultT result = std::string();
-    auto status = engine_->Tile(params, result);
-    str_result = std::move(std::get<std::string>(result));
-    return status;
-}
-
-Status OSRM::Tile(const engine::api::TileParameters &params, engine::api::ResultT &result) const
-{ return engine_->Tile(params, result); }
 
 } // namespace osrm

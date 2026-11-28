@@ -1,4 +1,3 @@
-#include "osrm/match_parameters.hpp"
 #include "osrm/nearest_parameters.hpp"
 #include "osrm/table_parameters.hpp"
 #include "osrm/trip_parameters.hpp"
@@ -307,7 +306,6 @@ void runRouteBenchmark(const OSRM &osrm, const GPSTraces &gpsTraces, int iterati
         size_t coordinates;
         RouteParameters::OverviewType overview;
         bool steps = false;
-        std::optional<size_t> alternatives = std::nullopt;
         std::optional<double> radius = std::nullopt;
     };
     std::vector<Benchmark> benchmarks = {
@@ -316,21 +314,21 @@ void runRouteBenchmark(const OSRM &osrm, const GPSTraces &gpsTraces, int iterati
          RouteParameters::OverviewType::Full,
          true,
          std::nullopt},
-        {"1000 routes, 2 coordinates, 3 alternatives, overview=full, steps=true",
+        {"1000 routes, 2 coordinates, no alternatives, overview=full, steps=true",
          2,
          RouteParameters::OverviewType::Full,
          true,
-         3},
+         std::nullopt},
         {"1000 routes, 3 coordinates, no alternatives, overview=false, steps=false",
          3,
          RouteParameters::OverviewType::False,
          false,
          std::nullopt},
-        {"1000 routes, 2 coordinates, 3 alternatives, overview=false, steps=false",
+        {"1000 routes, 2 coordinates, no alternatives, overview=false, steps=false",
          2,
          RouteParameters::OverviewType::False,
          false,
-         3}};
+         std::nullopt}};
 
     runBenchmarks(benchmarks,
                   iterations,
@@ -350,11 +348,6 @@ void runRouteBenchmark(const OSRM &osrm, const GPSTraces &gpsTraces, int iterati
                       for (size_t i = 0; i < benchmark.coordinates; ++i)
                       {
                           params.coordinates.push_back(gpsTraces.getRandomCoordinate());
-                      }
-
-                      if (benchmark.alternatives)
-                      {
-                          params.alternatives = *benchmark.alternatives;
                       }
 
                       if (benchmark.radius)
@@ -380,59 +373,6 @@ void runRouteBenchmark(const OSRM &osrm, const GPSTraces &gpsTraces, int iterati
                       else
                       {
                           statistics.push(TIMER_MSEC(routes), iteration);
-                      }
-                  });
-}
-
-void runMatchBenchmark(const OSRM &osrm, const GPSTraces &gpsTraces, int iterations)
-{
-    struct Benchmark
-    {
-        std::string name;
-        std::optional<size_t> radius = std::nullopt;
-    };
-
-    std::vector<Benchmark> benchmarks = {{"500 matches, default radius"},
-                                         {"500 matches, radius=10", 10},
-                                         {"500 matches, radius=20", 20}};
-
-    runBenchmarks(benchmarks,
-                  iterations,
-                  500,
-                  osrm,
-                  gpsTraces,
-                  [](int iteration,
-                     const Benchmark &benchmark,
-                     const OSRM &osrm,
-                     const GPSTraces &gpsTraces,
-                     Statistics &statistics)
-                  {
-                      engine::api::ResultT result = json::Object();
-
-                      engine::api::MatchParameters params;
-                      params.coordinates = gpsTraces.getRandomTrace();
-                      if (benchmark.radius)
-                      {
-                          params.radiuses = std::vector<std::optional<double>>(
-                              params.coordinates.size(), benchmark.radius);
-                      }
-
-                      TIMER_START(match);
-                      const auto rc = osrm.Match(params, result);
-                      TIMER_STOP(match);
-
-                      auto &json_result = std::get<json::Object>(result);
-                      if (rc != Status::Ok || !json_result.values.contains("matchings"))
-                      {
-                          auto code = std::get<json::String>(json_result.values["code"]).value;
-                          if (code != "NoSegment" && code != "NoMatch")
-                          {
-                              throw std::runtime_error{"Couldn't route: " + code};
-                          }
-                      }
-                      else
-                      {
-                          statistics.push(TIMER_MSEC(match), iteration);
                       }
                   });
 }
@@ -599,7 +539,7 @@ try
     {
         std::cerr << "Usage: " << argv[0]
                   << " data.osrm <mld|ch> <path to GPS traces.csv> "
-                     "<route|match|trip|table|nearest> <number_of_iterations>\n";
+                     "<route|trip|table|nearest> <number_of_iterations>\n";
         return EXIT_FAILURE;
     }
 
@@ -610,7 +550,7 @@ try
         std::string{argv[2]} == "mld" ? EngineConfig::Algorithm::MLD : EngineConfig::Algorithm::CH;
     config.use_shared_memory = false;
 
-    // Routing machine with several services (such as Route, Table, Nearest, Trip, Match)
+    // Routing machine with several services (such as Route, Table, Nearest, Trip)
     OSRM osrm{config};
 
     GPSTraces gpsTraces{42};
@@ -623,10 +563,6 @@ try
     if (benchmarkToRun == "route")
     {
         runRouteBenchmark(osrm, gpsTraces, iterations);
-    }
-    else if (benchmarkToRun == "match")
-    {
-        runMatchBenchmark(osrm, gpsTraces, iterations);
     }
     else if (benchmarkToRun == "nearest")
     {

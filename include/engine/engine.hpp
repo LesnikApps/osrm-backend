@@ -1,19 +1,15 @@
 #ifndef ENGINE_HPP
 #define ENGINE_HPP
 
-#include "engine/api/match_parameters.hpp"
 #include "engine/api/nearest_parameters.hpp"
 #include "engine/api/route_parameters.hpp"
 #include "engine/api/table_parameters.hpp"
-#include "engine/api/tile_parameters.hpp"
 #include "engine/api/trip_parameters.hpp"
 #include "engine/concepts.hpp"
 #include "engine/datafacade_provider.hpp"
 #include "engine/engine_config.hpp"
-#include "engine/plugins/match.hpp"
 #include "engine/plugins/nearest.hpp"
 #include "engine/plugins/table.hpp"
-#include "engine/plugins/tile.hpp"
 #include "engine/plugins/trip.hpp"
 #include "engine/plugins/viaroute.hpp"
 #include "engine/routing_algorithms.hpp"
@@ -35,8 +31,6 @@ class EngineInterface
     virtual Status Nearest(const api::NearestParameters &parameters,
                            api::ResultT &result) const = 0;
     virtual Status Trip(const api::TripParameters &parameters, api::ResultT &result) const = 0;
-    virtual Status Match(const api::MatchParameters &parameters, api::ResultT &result) const = 0;
-    virtual Status Tile(const api::TileParameters &parameters, api::ResultT &result) const = 0;
 };
 
 template <routing_algorithms::RoutingAlgorithm Algorithm>
@@ -44,18 +38,11 @@ class Engine final : public EngineInterface
 {
   public:
     explicit Engine(const EngineConfig &config)
-        : route_plugin(config.max_locations_viaroute,
-                       config.max_alternatives,
-                       config.default_radius),                                      //
+        : route_plugin(config.max_locations_viaroute, config.default_radius),        //
           table_plugin(config.max_locations_distance_table, config.default_radius), //
           nearest_plugin(
               config.max_results_nearest, config.max_locations_nearest, config.default_radius), //
-          trip_plugin(config.max_locations_trip, config.default_radius),                        //
-          match_plugin(config.max_locations_map_matching,
-                       config.max_radius_map_matching,
-                       config.default_radius), //
-          tile_plugin()                        //
-
+          trip_plugin(config.max_locations_trip, config.default_radius)
     {
         if (config.use_shared_memory)
         {
@@ -101,12 +88,6 @@ class Engine final : public EngineInterface
     Status Trip(const api::TripParameters &params, api::ResultT &result) const override final
     { return trip_plugin.HandleRequest(GetAlgorithms(params), params, result); }
 
-    Status Match(const api::MatchParameters &params, api::ResultT &result) const override final
-    { return match_plugin.HandleRequest(GetAlgorithms(params), params, result); }
-
-    Status Tile(const api::TileParameters &params, api::ResultT &result) const override final
-    { return tile_plugin.HandleRequest(GetAlgorithms(params), params, result); }
-
   private:
     template <typename ParametersT> auto GetAlgorithms(const ParametersT &params) const
     { return RoutingAlgorithms<Algorithm>{heaps, facade_provider->Get(params)}; }
@@ -117,8 +98,6 @@ class Engine final : public EngineInterface
     const plugins::TablePlugin table_plugin;
     const plugins::NearestPlugin nearest_plugin;
     const plugins::TripPlugin trip_plugin;
-    const plugins::MatchPlugin match_plugin;
-    const plugins::TilePlugin tile_plugin;
 };
 } // namespace osrm::engine
 

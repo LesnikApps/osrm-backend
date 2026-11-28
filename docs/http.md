@@ -1,3 +1,5 @@
+> Dudelka supports Route, Nearest, Table and Trip only. Match, Tile and alternative route search are not available. Some upstream examples below are retained as reference.
+
 # OSRM HTTP server
 
 The built-in HTTP server is a basic HTTP/1.0 server that supports a 'keep-alive' extension. Persistent connections are limited to 512 requests per
@@ -17,7 +19,7 @@ GET /{service}/{version}/{profile}/{coordinates}[.{format}]?option=value&option=
 
 | Parameter | Description |
 | --- | --- |
-| `service` | One of the following values: [`route`](#route-service), [`nearest`](#nearest-service), [`table`](#table-service), [`match`](#match-service), [`trip`](#trip-service), [`tile`](#tile-service) |
+| `service` | One of the following values: [`route`](#route-service), [`nearest`](#nearest-service), [`table`](#table-service), [`trip`](#trip-service) |
 | `version` | Version of the protocol implemented by the service. `v1` for all OSRM 5.x installations |
 | `profile` | Mode of transportation, is determined statically by the Lua profile that is used to prepare the data using `osrm-extract`. Typically `car`, `bike` or `foot` if using one of the supplied profiles. |
 | `coordinates`| String of format `{longitude},{latitude};{longitude},{latitude}[;{longitude},{latitude} ...]` or `polyline({polyline}) or polyline6({polyline6})`. |
@@ -285,7 +287,7 @@ In addition to the [general options](#general-options) the following options are
 
 |Option      |Values                                       |Description                                                                    |
 |------------|---------------------------------------------|-------------------------------------------------------------------------------|
-|alternatives|`true`, `false` (default), or Number         |Search for alternative routes. Passing a number `alternatives=n` searches for up to `n` alternative routes.\*                            |
+|alternatives|`false` (default), or `0` | Positive requests are rejected with `NotImplemented`. |
 |steps       |`true`, `false` (default)                    |Returned route steps for each route leg                                        |
 |annotations |`true`, `false` (default), `nodes`, `distance`, `duration`, `datasources`, `weight`, `speed`  |Returns additional metadata for each coordinate along the route geometry.      |
 |geometries  |`polyline` (default), `polyline6`, `geojson` |Returned route geometry format (influences overview and per step)              |
@@ -293,7 +295,6 @@ In addition to the [general options](#general-options) the following options are
 |continue\_straight |`default` (default), `true`, `false`  |Forces the route to keep going straight at waypoints constraining uturns there even if it would be faster. Default value depends on the profile. |
 |waypoints   | `{index};{index};{index}...`                |Treats input coordinates indicated by given indices as waypoints in returned Match object. Default is to treat all input coordinates as waypoints.    |
 
-\* Please note that even if alternative routes are requested, a result cannot be guaranteed.
 
 **Response**
 
@@ -497,6 +498,8 @@ All other properties might be undefined.
 
 ### Match service
 
+**Upstream reference only; this service is removed in the Dudelka fork.**
+
 Map matching matches/snaps given GPS points to the road network in the most plausible way.
 Please note the request might result in multiple sub-traces. Large jumps in the timestamps (> 60s) or improbable transitions lead to trace splits if a complete matching could not be found.
 The algorithm might not be able to match all points. Outliers are removed if they can not be matched successfully.
@@ -622,6 +625,8 @@ In case of error the following `code`s are supported in addition to the general 
 All other properties might be undefined.
 
 ### Tile service
+
+**Upstream reference only; this service is removed in the Dudelka fork.**
 
 This service generates [Mapbox Vector Tiles](https://www.mapbox.com/developers/vector-tiles/) that can be viewed with a vector-tile capable slippy-map viewer.  The tiles contain road geometries and metadata that can be used to examine the routing graph.  The tiles are generated directly from the data in-memory, so are in sync with actual routing results, and let you examine which roads are actually routable, and what weights they have applied.
 

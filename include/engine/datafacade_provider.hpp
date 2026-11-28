@@ -21,7 +21,6 @@ template <typename AlgorithmT, template <typename A> class FacadeT> class DataFa
     virtual ~DataFacadeProvider() = default;
 
     virtual std::shared_ptr<const Facade> Get(const api::BaseParameters &) const = 0;
-    virtual std::shared_ptr<const Facade> Get(const api::TileParameters &) const = 0;
 };
 
 template <typename AlgorithmT, template <typename A> class FacadeT>
@@ -35,8 +34,6 @@ class ExternalProvider final : public DataFacadeProvider<AlgorithmT, FacadeT>
     {
     }
 
-    std::shared_ptr<const Facade> Get(const api::TileParameters &params) const override final
-    { return facade_factory.Get(params); }
     std::shared_ptr<const Facade> Get(const api::BaseParameters &params) const override final
     { return facade_factory.Get(params); }
 
@@ -55,8 +52,6 @@ class ImmutableProvider final : public DataFacadeProvider<AlgorithmT, FacadeT>
     {
     }
 
-    std::shared_ptr<const Facade> Get(const api::TileParameters &params) const override final
-    { return facade_factory.Get(params); }
     std::shared_ptr<const Facade> Get(const api::BaseParameters &params) const override final
     { return facade_factory.Get(params); }
 
@@ -74,8 +69,6 @@ class WatchingProvider : public DataFacadeProvider<AlgorithmT, FacadeT>
 
     WatchingProvider(const std::string &dataset_name) : watchdog(dataset_name) {}
 
-    std::shared_ptr<const Facade> Get(const api::TileParameters &params) const override final
-    { return watchdog.Get(params); }
     std::shared_ptr<const Facade> Get(const api::BaseParameters &params) const override final
     { return watchdog.Get(params); }
 };
