@@ -3,11 +3,9 @@
 #include "parameters_io.hpp"
 
 #include "engine/api/base_parameters.hpp"
-#include "engine/api/match_parameters.hpp"
 #include "engine/api/nearest_parameters.hpp"
 #include "engine/api/route_parameters.hpp"
 #include "engine/api/table_parameters.hpp"
-#include "engine/api/tile_parameters.hpp"
 #include "engine/api/trip_parameters.hpp"
 
 #include "util/debug.hpp"
@@ -646,74 +644,6 @@ BOOST_AUTO_TEST_CASE(valid_table_urls)
     CHECK_EQUAL_RANGE(reference_1.coordinates, result_11->coordinates);
 }
 
-BOOST_AUTO_TEST_CASE(valid_match_urls)
-{
-    std::vector<util::Coordinate> coords_1 = {{util::FloatLongitude{1}, util::FloatLatitude{2}},
-                                              {util::FloatLongitude{3}, util::FloatLatitude{4}}};
-
-    MatchParameters reference_1{};
-    reference_1.coordinates = coords_1;
-    auto result_1 = parseParameters<MatchParameters>("1,2;3,4");
-    BOOST_CHECK(result_1);
-    CHECK_EQUAL_RANGE(reference_1.timestamps, result_1->timestamps);
-    CHECK_EQUAL_RANGE(reference_1.bearings, result_1->bearings);
-    CHECK_EQUAL_RANGE(reference_1.radiuses, result_1->radiuses);
-    CHECK_EQUAL_RANGE(reference_1.approaches, result_1->approaches);
-    CHECK_EQUAL_RANGE(reference_1.coordinates, result_1->coordinates);
-
-    MatchParameters reference_2{};
-    reference_2.coordinates = coords_1;
-    reference_2.timestamps = {5, 6};
-    auto result_2 = parseParameters<MatchParameters>("1,2;3,4?timestamps=5;6");
-    BOOST_CHECK(result_2);
-    CHECK_EQUAL_RANGE(reference_2.timestamps, result_2->timestamps);
-    CHECK_EQUAL_RANGE(reference_2.bearings, result_2->bearings);
-    CHECK_EQUAL_RANGE(reference_2.radiuses, result_2->radiuses);
-    CHECK_EQUAL_RANGE(reference_2.approaches, result_2->approaches);
-    CHECK_EQUAL_RANGE(reference_2.coordinates, result_2->coordinates);
-
-    std::vector<util::Coordinate> coords_2 = {{util::FloatLongitude{1}, util::FloatLatitude{2}},
-                                              {util::FloatLongitude{3}, util::FloatLatitude{4}},
-                                              {util::FloatLongitude{5}, util::FloatLatitude{6}}};
-
-    MatchParameters reference_3{};
-    reference_3.coordinates = coords_2;
-    reference_3.waypoints = {0, 2};
-    auto result_3 = parseParameters<MatchParameters>("1,2;3,4;5,6?waypoints=0;2");
-    BOOST_CHECK(result_3);
-    CHECK_EQUAL_RANGE(reference_3.waypoints, result_3->waypoints);
-    CHECK_EQUAL_RANGE(reference_3.timestamps, result_3->timestamps);
-    CHECK_EQUAL_RANGE(reference_3.bearings, result_3->bearings);
-    CHECK_EQUAL_RANGE(reference_3.radiuses, result_3->radiuses);
-    CHECK_EQUAL_RANGE(reference_3.approaches, result_3->approaches);
-    CHECK_EQUAL_RANGE(reference_3.coordinates, result_3->coordinates);
-}
-
-BOOST_AUTO_TEST_CASE(invalid_match_urls)
-{
-    std::vector<util::Coordinate> coords_1 = {{util::FloatLongitude{1}, util::FloatLatitude{2}},
-                                              {util::FloatLongitude{3}, util::FloatLatitude{4}}};
-
-    MatchParameters reference_1{};
-    reference_1.coordinates = coords_1;
-    auto result_1 = parseParameters<MatchParameters>("1,2;3,4?radiuses=unlimited;60");
-    BOOST_CHECK(result_1);
-    CHECK_EQUAL_RANGE(reference_1.timestamps, result_1->timestamps);
-    CHECK_EQUAL_RANGE(reference_1.bearings, result_1->bearings);
-    BOOST_CHECK(reference_1.radiuses != result_1->radiuses);
-    CHECK_EQUAL_RANGE(reference_1.approaches, result_1->approaches);
-    CHECK_EQUAL_RANGE(reference_1.coordinates, result_1->coordinates);
-
-    std::vector<util::Coordinate> coords_2 = {{util::FloatLongitude{1}, util::FloatLatitude{2}},
-                                              {util::FloatLongitude{3}, util::FloatLatitude{4}}};
-
-    MatchParameters reference_2{};
-    reference_2.coordinates = coords_2;
-    BOOST_CHECK_EQUAL(testInvalidOptions<MatchParameters>("1,2;3,4?waypoints=0,4"), 19UL);
-    BOOST_CHECK_EQUAL(testInvalidOptions<MatchParameters>("1,2;3,4?waypoints=x;4"), 18UL);
-    BOOST_CHECK_EQUAL(testInvalidOptions<MatchParameters>("1,2;3,4?waypoints=0;3.5"), 21UL);
-}
-
 BOOST_AUTO_TEST_CASE(valid_nearest_urls)
 {
     std::vector<util::Coordinate> coords_1 = {{util::FloatLongitude{1}, util::FloatLatitude{2}}};
@@ -790,28 +720,6 @@ BOOST_AUTO_TEST_CASE(invalid_nearest_urls)
     BOOST_CHECK_EQUAL(testInvalidOptions<NearestParameters>("1,2;3,4?bearings=foo"), 17UL);
     BOOST_CHECK_EQUAL(testInvalidOptions<NearestParameters>("1,2;3,4?radiuses=foo"), 17UL);
     BOOST_CHECK_EQUAL(testInvalidOptions<NearestParameters>("1,2;3,4?approaches=foo"), 19UL);
-}
-
-BOOST_AUTO_TEST_CASE(invalid_tile_urls)
-{
-    TileParameters reference_1{1, 2, 3};
-    auto result_1 = parseParameters<TileParameters>("tile(1,2,3).mvt");
-    BOOST_CHECK(result_1);
-    BOOST_CHECK(!result_1->IsValid());
-    BOOST_CHECK_EQUAL(reference_1.x, result_1->x);
-    BOOST_CHECK_EQUAL(reference_1.y, result_1->y);
-    BOOST_CHECK_EQUAL(reference_1.z, result_1->z);
-}
-
-BOOST_AUTO_TEST_CASE(valid_tile_urls)
-{
-    TileParameters reference_1{1, 2, 12};
-    auto result_1 = parseParameters<TileParameters>("tile(1,2,12).mvt");
-    BOOST_CHECK(result_1->IsValid());
-    BOOST_CHECK(result_1);
-    BOOST_CHECK_EQUAL(reference_1.x, result_1->x);
-    BOOST_CHECK_EQUAL(reference_1.y, result_1->y);
-    BOOST_CHECK_EQUAL(reference_1.z, result_1->z);
 }
 
 BOOST_AUTO_TEST_CASE(valid_trip_urls)

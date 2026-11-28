@@ -30,10 +30,6 @@ Feature: disable-feature-dataset command line options
             | waypoints | code             |
             | a,b,c     | DisabledDataset |
 
-        When I match I should get
-          | trace | code             |
-          | abc   | DisabledDataset |
-
     Scenario: disable-feature-dataset - geometry disabled error table
         Given the data load extra arguments "--disable-feature-dataset ROUTE_GEOMETRY"
 
@@ -63,10 +59,6 @@ Feature: disable-feature-dataset command line options
         When I plan a trip I should get
             | waypoints |  code |
             | a,b,c     |  Ok   |
-
-        When I match I should get
-          | trace | code |
-          | abc   | Ok   |
 
     Scenario: disable-feature-dataset - geometry disabled error table
         Given the data load extra arguments "--disable-feature-dataset ROUTE_GEOMETRY"
@@ -101,10 +93,6 @@ Feature: disable-feature-dataset command line options
             | waypoints |  code            |
             | a,b,c     | DisabledDataset |
 
-        When I match I should get
-          | trace | code             |
-          | abc   | DisabledDataset |
-
 
     Scenario: disable-feature-dataset - geometry disabled error table
         Given the data load extra arguments "--disable-feature-dataset ROUTE_STEPS"
@@ -134,8 +122,4 @@ Feature: disable-feature-dataset command line options
         When I plan a trip I should get
             | waypoints |  code |
             | a,b,c     |  Ok   |
-
-        When I match I should get
-          | trace | code |
-          | abc   | Ok   |
 

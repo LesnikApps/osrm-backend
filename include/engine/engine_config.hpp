@@ -47,7 +47,6 @@ namespace osrm::engine
  *  - Trip
  *  - Route
  *  - Table
- *  - Match
  *  - Nearest
  *
  * In addition, shared memory can be used for datasets loaded with osrm-datastore.
@@ -75,13 +74,14 @@ struct EngineConfig final
     int max_locations_trip = -1;
     int max_locations_viaroute = -1;
     int max_locations_distance_table = -1;
-    int max_locations_map_matching = -1;
     int max_locations_nearest = 10;
-    double max_radius_map_matching = -1.0;
     int max_results_nearest = -1;
     double default_radius = -1.0;
-    int max_alternatives = 3; // set an arbitrary upper bound; can be adjusted by user
+#ifdef DUDELKA_CH_MMAP_ONLY
+    bool use_shared_memory = false;
+#else
     bool use_shared_memory = true;
+#endif
     std::filesystem::path memory_file;
     bool use_mmap = true;
     Algorithm algorithm = Algorithm::CH;

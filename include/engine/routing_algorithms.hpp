@@ -5,12 +5,11 @@
 #include "engine/concepts.hpp"
 #include "engine/internal_route_result.hpp"
 #include "engine/phantom_node.hpp"
-#include "engine/routing_algorithms/alternative_path.hpp"
 #include "engine/routing_algorithms/direct_shortest_path.hpp"
 #include "engine/routing_algorithms/many_to_many.hpp"
-#include "engine/routing_algorithms/map_matching.hpp"
 #include "engine/routing_algorithms/shortest_path.hpp"
-#include "engine/routing_algorithms/tile_turns.hpp"
+
+#include <numeric>
 
 namespace osrm::engine
 {
@@ -19,10 +18,6 @@ class RoutingAlgorithmsInterface
 {
   public:
     virtual ~RoutingAlgorithmsInterface() = default;
-
-    virtual InternalManyRoutesResult
-    AlternativePathSearch(const PhantomEndpointCandidates &endpoint_candidates,
-                          unsigned number_of_alternatives) const = 0;
 
     virtual InternalRouteResult
     ShortestPathSearch(const std::vector<PhantomNodeCandidates> &waypoint_candidates,
@@ -37,26 +32,12 @@ class RoutingAlgorithmsInterface
                      const std::vector<std::size_t> &target_indices,
                      const bool calculate_distance) const = 0;
 
-    virtual routing_algorithms::SubMatchingList
-    MapMatching(const routing_algorithms::CandidateLists &candidates_list,
-                const std::vector<util::Coordinate> &trace_coordinates,
-                const std::vector<unsigned> &trace_timestamps,
-                const std::vector<std::optional<double>> &trace_gps_precision,
-                const bool allow_splitting) const = 0;
-
-    virtual std::vector<routing_algorithms::TurnData>
-    GetTileTurns(const std::vector<datafacade::BaseDataFacade::RTreeLeaf> &edges,
-                 const std::vector<std::size_t> &sorted_edge_indexes) const = 0;
-
     virtual const DataFacadeBase &GetFacade() const = 0;
 
-    virtual bool HasAlternativePathSearch() const = 0;
     virtual bool HasShortestPathSearch() const = 0;
     virtual bool HasDirectShortestPathSearch() const = 0;
-    virtual bool HasMapMatching() const = 0;
     virtual bool HasManyToManySearch() const = 0;
     virtual bool SupportsDistanceAnnotationType() const = 0;
-    virtual bool HasGetTileTurns() const = 0;
     virtual bool HasExcludeFlags() const = 0;
     virtual bool IsValid() const = 0;
 };
@@ -74,10 +55,6 @@ class RoutingAlgorithms final : public RoutingAlgorithmsInterface
 
     virtual ~RoutingAlgorithms() override = default;
 
-    InternalManyRoutesResult
-    AlternativePathSearch(const PhantomEndpointCandidates &endpoint_candidates,
-                          unsigned number_of_alternatives) const final override;
-
     InternalRouteResult ShortestPathSearch(
         const std::vector<PhantomNodeCandidates> &waypoint_candidates,
         const std::optional<bool> continue_straight_at_waypoint) const final override;
@@ -91,21 +68,7 @@ class RoutingAlgorithms final : public RoutingAlgorithmsInterface
                      const std::vector<std::size_t> &target_indices,
                      const bool calculate_distance) const final override;
 
-    routing_algorithms::SubMatchingList
-    MapMatching(const routing_algorithms::CandidateLists &candidates_list,
-                const std::vector<util::Coordinate> &trace_coordinates,
-                const std::vector<unsigned> &trace_timestamps,
-                const std::vector<std::optional<double>> &trace_gps_precision,
-                const bool allow_splitting) const final override;
-
-    std::vector<routing_algorithms::TurnData>
-    GetTileTurns(const std::vector<datafacade::BaseDataFacade::RTreeLeaf> &edges,
-                 const std::vector<std::size_t> &sorted_edge_indexes) const final override;
-
     const DataFacadeBase &GetFacade() const final override { return *facade; }
-
-    bool HasAlternativePathSearch() const final override
-    { return routing_algorithms::HasAlternativePathSearch<Algorithm>::value; }
 
     bool HasShortestPathSearch() const final override
     { return routing_algorithms::HasShortestPathSearch<Algorithm>::value; }
@@ -113,17 +76,11 @@ class RoutingAlgorithms final : public RoutingAlgorithmsInterface
     bool HasDirectShortestPathSearch() const final override
     { return routing_algorithms::HasDirectShortestPathSearch<Algorithm>::value; }
 
-    bool HasMapMatching() const final override
-    { return routing_algorithms::HasMapMatching<Algorithm>::value; }
-
     bool HasManyToManySearch() const final override
     { return routing_algorithms::HasManyToManySearch<Algorithm>::value; }
 
     bool SupportsDistanceAnnotationType() const final override
     { return routing_algorithms::SupportsDistanceAnnotationType<Algorithm>::value; }
-
-    bool HasGetTileTurns() const final override
-    { return routing_algorithms::HasGetTileTurns<Algorithm>::value; }
 
     bool HasExcludeFlags() const final override
     { return routing_algorithms::HasExcludeFlags<Algorithm>::value; }
@@ -134,14 +91,6 @@ class RoutingAlgorithms final : public RoutingAlgorithmsInterface
     SearchEngineData<Algorithm> &heaps;
     std::shared_ptr<const DataFacade<Algorithm>> facade;
 };
-
-template <routing_algorithms::RoutingAlgorithm Algorithm>
-InternalManyRoutesResult RoutingAlgorithms<Algorithm>::AlternativePathSearch(
-    const PhantomEndpointCandidates &endpoint_candidates, unsigned number_of_alternatives) const
-{
-    return routing_algorithms::alternativePathSearch(
-        heaps, *facade, endpoint_candidates, number_of_alternatives);
-}
 
 template <routing_algorithms::RoutingAlgorithm Algorithm>
 InternalRouteResult RoutingAlgorithms<Algorithm>::ShortestPathSearch(
@@ -156,23 +105,6 @@ template <routing_algorithms::RoutingAlgorithm Algorithm>
 InternalRouteResult RoutingAlgorithms<Algorithm>::DirectShortestPathSearch(
     const PhantomEndpointCandidates &endpoint_candidates) const
 { return routing_algorithms::directShortestPathSearch(heaps, *facade, endpoint_candidates); }
-
-template <routing_algorithms::RoutingAlgorithm Algorithm>
-inline routing_algorithms::SubMatchingList RoutingAlgorithms<Algorithm>::MapMatching(
-    const routing_algorithms::CandidateLists &candidates_list,
-    const std::vector<util::Coordinate> &trace_coordinates,
-    const std::vector<unsigned> &trace_timestamps,
-    const std::vector<std::optional<double>> &trace_gps_precision,
-    const bool allow_splitting) const
-{
-    return routing_algorithms::mapMatching(heaps,
-                                           *facade,
-                                           candidates_list,
-                                           trace_coordinates,
-                                           trace_timestamps,
-                                           trace_gps_precision,
-                                           allow_splitting);
-}
 
 template <routing_algorithms::RoutingAlgorithm Algorithm>
 std::pair<std::vector<EdgeDuration>, std::vector<EdgeDistance>>
@@ -205,12 +137,6 @@ RoutingAlgorithms<Algorithm>::ManyToManySearch(
                                                 std::move(target_indices),
                                                 calculate_distance);
 }
-
-template <routing_algorithms::RoutingAlgorithm Algorithm>
-inline std::vector<routing_algorithms::TurnData> RoutingAlgorithms<Algorithm>::GetTileTurns(
-    const std::vector<datafacade::BaseDataFacade::RTreeLeaf> &edges,
-    const std::vector<std::size_t> &sorted_edge_indexes) const
-{ return routing_algorithms::getTileTurns(*facade, edges, sorted_edge_indexes); }
 
 } // namespace osrm::engine
 

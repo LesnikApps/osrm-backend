@@ -33,22 +33,23 @@ Feature: HTTP POST requests
             """
         Then status code should be NotImplemented
 
+    Scenario: Removed services report InvalidService
         When I POST to /tile/v1/testbot with body
             """
             {"coordinates": [[1,1],[1,1]]}
             """
-        Then status code should be NotImplemented
+        Then status code should be InvalidService
+
+        When I POST to /match/v1/testbot with body
+            """
+            {"coordinates": [[1,1],[1,1]]}
+            """
+        Then status code should be InvalidService
 
     Scenario: POST with a body that is not a valid request
         When I POST to /route/v1/testbot with body
             """
             {"coordinates": [[1,1],[1,1]], "overview": "sometimes"}
-            """
-        Then status code should be InvalidQuery
-
-        When I POST to /match/v1/testbot with body
-            """
-            {"coordinates": [[1,1],[1,1]], "gaps": "sometimes"}
             """
         Then status code should be InvalidQuery
 
@@ -65,27 +66,21 @@ Feature: HTTP POST requests
             """
         Then status code should be InvalidOptions
 
-    Scenario: POST with flatbuffers output
+    Scenario: Unsupported binary response format is rejected
         When I POST to /route/v1/testbot with body
             """
             {"coordinates": [[1,1],[1,1]], "format": "flatbuffers"}
             """
-        Then response should be flatbuffers
+        Then status code should be InvalidQuery
 
         When I POST to /table/v1/testbot with body
             """
             {"coordinates": [[1,1],[1,1]], "format": "flatbuffers"}
             """
-        Then response should be flatbuffers
-
-        When I POST to /match/v1/testbot with body
-            """
-            {"coordinates": [[1,1],[1,1]], "format": "flatbuffers"}
-            """
-        Then response should be flatbuffers
+        Then status code should be InvalidQuery
 
         When I POST to /nearest/v1/testbot with body
             """
             {"coordinates": [[1,1]], "format": "flatbuffers"}
             """
-        Then response should be flatbuffers
+        Then status code should be InvalidQuery

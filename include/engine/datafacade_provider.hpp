@@ -1,11 +1,13 @@
 #ifndef OSRM_ENGINE_DATAFACADE_PROVIDER_HPP
 #define OSRM_ENGINE_DATAFACADE_PROVIDER_HPP
 
-#include "engine/data_watchdog.hpp"
 #include "engine/datafacade.hpp"
 #include "engine/datafacade/contiguous_internalmem_datafacade.hpp"
 #include "engine/datafacade/mmap_memory_allocator.hpp"
+#ifndef DUDELKA_CH_MMAP_ONLY
+#include "engine/data_watchdog.hpp"
 #include "engine/datafacade/process_memory_allocator.hpp"
+#endif
 #include "engine/datafacade_factory.hpp"
 
 namespace osrm::engine
@@ -21,7 +23,6 @@ template <typename AlgorithmT, template <typename A> class FacadeT> class DataFa
     virtual ~DataFacadeProvider() = default;
 
     virtual std::shared_ptr<const Facade> Get(const api::BaseParameters &) const = 0;
-    virtual std::shared_ptr<const Facade> Get(const api::TileParameters &) const = 0;
 };
 
 template <typename AlgorithmT, template <typename A> class FacadeT>
@@ -35,8 +36,6 @@ class ExternalProvider final : public DataFacadeProvider<AlgorithmT, FacadeT>
     {
     }
 
-    std::shared_ptr<const Facade> Get(const api::TileParameters &params) const override final
-    { return facade_factory.Get(params); }
     std::shared_ptr<const Facade> Get(const api::BaseParameters &params) const override final
     { return facade_factory.Get(params); }
 
@@ -44,6 +43,7 @@ class ExternalProvider final : public DataFacadeProvider<AlgorithmT, FacadeT>
     DataFacadeFactory<FacadeT, AlgorithmT> facade_factory;
 };
 
+#ifndef DUDELKA_CH_MMAP_ONLY
 template <typename AlgorithmT, template <typename A> class FacadeT>
 class ImmutableProvider final : public DataFacadeProvider<AlgorithmT, FacadeT>
 {
@@ -55,8 +55,6 @@ class ImmutableProvider final : public DataFacadeProvider<AlgorithmT, FacadeT>
     {
     }
 
-    std::shared_ptr<const Facade> Get(const api::TileParameters &params) const override final
-    { return facade_factory.Get(params); }
     std::shared_ptr<const Facade> Get(const api::BaseParameters &params) const override final
     { return facade_factory.Get(params); }
 
@@ -74,19 +72,20 @@ class WatchingProvider : public DataFacadeProvider<AlgorithmT, FacadeT>
 
     WatchingProvider(const std::string &dataset_name) : watchdog(dataset_name) {}
 
-    std::shared_ptr<const Facade> Get(const api::TileParameters &params) const override final
-    { return watchdog.Get(params); }
     std::shared_ptr<const Facade> Get(const api::BaseParameters &params) const override final
     { return watchdog.Get(params); }
 };
+#endif
 } // namespace detail
 
 template <typename AlgorithmT>
 using DataFacadeProvider = detail::DataFacadeProvider<AlgorithmT, DataFacade>;
+#ifndef DUDELKA_CH_MMAP_ONLY
 template <typename AlgorithmT>
 using WatchingProvider = detail::WatchingProvider<AlgorithmT, DataFacade>;
 template <typename AlgorithmT>
 using ImmutableProvider = detail::ImmutableProvider<AlgorithmT, DataFacade>;
+#endif
 template <typename AlgorithmT>
 using ExternalProvider = detail::ExternalProvider<AlgorithmT, DataFacade>;
 } // namespace osrm::engine

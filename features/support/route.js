@@ -7,7 +7,7 @@ import { sendRequest, sendPostRequest } from './http.js';
 
 // Services that support the JSON POST API. Requests to these are additionally issued as a
 // POST and checked for equivalence with the GET response (see requestPath).
-const POST_SUPPORTED_SERVICES = new Set(['route', 'table', 'match', 'nearest']);
+const POST_SUPPORTED_SERVICES = new Set(['route', 'table', 'nearest']);
 
 export default class Route {
   constructor(world) {
@@ -149,7 +149,7 @@ export default class Route {
 
     const contentType = getResult.res.headers['content-type'] || '';
     if (!contentType.includes('json')) {
-      // flatbuffers or other binary payloads: compare raw bytes.
+      // non-JSON payloads: compare raw bytes.
       assert.strictEqual(postResult.body, getResult.body, 'GET and POST binary responses differ');
       return;
     }

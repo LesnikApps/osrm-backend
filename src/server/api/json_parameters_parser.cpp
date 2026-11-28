@@ -1,7 +1,6 @@
 #include "server/api/json_parameters_parser.hpp"
 
 #include "engine/api/base_parameters.hpp"
-#include "engine/api/match_parameters.hpp"
 #include "engine/api/nearest_parameters.hpp"
 #include "engine/api/route_parameters.hpp"
 #include "engine/api/table_parameters.hpp"
@@ -77,8 +76,6 @@ std::optional<engine::api::BaseParameters::OutputFormatType> parseFormat(std::st
     using OutputFormatType = engine::api::BaseParameters::OutputFormatType;
     if (value == "json")
         return OutputFormatType::JSON;
-    if (value == "flatbuffers")
-        return OutputFormatType::FLATBUFFERS;
     return std::nullopt;
 }
 
@@ -299,7 +296,7 @@ bool parseBaseParameters(const rj::Value &doc,
         params.snapping = *snapping;
     }
 
-    // format: "json" | "flatbuffers"
+    // format: "json"
     if (const auto it = doc.FindMember("format"); it != doc.MemberEnd())
     {
         if (!it->value.IsString())
@@ -331,10 +328,8 @@ bool parseIndexArray(const rj::Value &value,
     return true;
 }
 
-// --- route parameters (shared by /route and /match) ---
+// --- route parameters ---
 
-// Mirrors how the URL grammar composes route_grammar::route_options into both the route and the
-// match root rule: MatchParameters derives from RouteParameters and accepts the same options.
 bool parseRouteParameters(const rj::Value &doc,
                           engine::api::RouteParameters &params,
                           std::string &error)
@@ -481,58 +476,6 @@ std::optional<engine::api::RouteParameters> parseJSONParameters(const std::strin
     RouteParameters params;
     if (!parseRouteParameters(doc, params, error))
         return std::nullopt;
-
-    return params;
-}
-
-template <>
-std::optional<engine::api::MatchParameters> parseJSONParameters(const std::string &json_body,
-                                                                std::string &error)
-{
-    using engine::api::MatchParameters;
-
-    rj::Document doc;
-    if (!parseDocument(json_body, doc, error))
-        return std::nullopt;
-
-    MatchParameters params;
-    if (!parseRouteParameters(doc, params, error))
-        return std::nullopt;
-
-    // timestamps: [ non-negative integer, ... ]
-    if (const auto it = doc.FindMember("timestamps"); it != doc.MemberEnd())
-    {
-        if (!it->value.IsArray())
-            return failOpt(error, "timestamps must be an array of integers");
-        for (const auto &t : it->value.GetArray())
-        {
-            if (!t.IsUint())
-                return failOpt(error, "timestamps entries must be non-negative integers");
-            params.timestamps.push_back(t.GetUint());
-        }
-    }
-
-    // gaps: "split" | "ignore"
-    if (const auto it = doc.FindMember("gaps"); it != doc.MemberEnd())
-    {
-        if (!it->value.IsString())
-            return failOpt(error, "gaps must be a string");
-        const std::string_view v{it->value.GetString(), it->value.GetStringLength()};
-        if (v == "split")
-            params.gaps = MatchParameters::GapsType::Split;
-        else if (v == "ignore")
-            params.gaps = MatchParameters::GapsType::Ignore;
-        else
-            return failOpt(error, "invalid gaps value");
-    }
-
-    // tidy: bool
-    if (const auto it = doc.FindMember("tidy"); it != doc.MemberEnd())
-    {
-        if (!it->value.IsBool())
-            return failOpt(error, "tidy must be a boolean");
-        params.tidy = it->value.GetBool();
-    }
 
     return params;
 }

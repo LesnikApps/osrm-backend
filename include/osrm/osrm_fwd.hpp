@@ -47,8 +47,6 @@ struct RouteParameters;
 struct TableParameters;
 struct NearestParameters;
 struct TripParameters;
-struct MatchParameters;
-struct TileParameters;
 } // namespace api
 
 class EngineInterface;

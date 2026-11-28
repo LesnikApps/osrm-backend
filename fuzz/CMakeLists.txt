@@ -32,11 +32,9 @@ if (ENABLE_FUZZING)
 
 
   set(ServerTargets
-	  "match_parameters"
 	  "nearest_parameters"
 	  "route_parameters"
 	  "table_parameters"
-	  "tile_parameters"
 	  "trip_parameters"
 	  "url_parser"
 	  "request_parser")

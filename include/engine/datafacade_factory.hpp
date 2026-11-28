@@ -6,7 +6,6 @@
 
 #include "engine/algorithm.hpp"
 #include "engine/api/base_parameters.hpp"
-#include "engine/api/tile_parameters.hpp"
 
 #include "util/integer_range.hpp"
 
@@ -87,9 +86,6 @@ template <template <typename A> class FacadeT, typename AlgorithmT> class DataFa
         facades.push_back(std::make_shared<const Facade>(allocator, metric_name, 0));
     }
 
-    std::shared_ptr<const Facade> Get(const api::TileParameters &, std::false_type) const
-    { return facades[0]; }
-
     // Default for non-exclude flags: return only facade
     std::shared_ptr<const Facade> Get(const api::BaseParameters &params, std::false_type) const
     {
@@ -100,10 +96,6 @@ template <template <typename A> class FacadeT, typename AlgorithmT> class DataFa
 
         return facades[0];
     }
-
-    // TileParameters don't drive from BaseParameters and generally don't have use for exclude flags
-    std::shared_ptr<const Facade> Get(const api::TileParameters &, std::true_type) const
-    { return facades[0]; }
 
     // Selection logic for finding the corresponding datafacade for the given parameters
     std::shared_ptr<const Facade> Get(const api::BaseParameters &params, std::true_type) const

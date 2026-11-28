@@ -1,7 +1,9 @@
 #include "engine/routing_algorithms/direct_shortest_path.hpp"
 #include "engine/routing_algorithms/routing_base.hpp"
 #include "engine/routing_algorithms/routing_base_ch.hpp"
+#ifndef DUDELKA_CH_MMAP_ONLY
 #include "engine/routing_algorithms/routing_base_mld.hpp"
+#endif
 
 namespace osrm::engine::routing_algorithms
 {
@@ -59,6 +61,7 @@ InternalRouteResult directShortestPathSearch(SearchEngineData<ch::Algorithm> &en
     return extractRoute(facade, weight, endpoint_candidates, unpacked_nodes, unpacked_edges);
 }
 
+#ifndef DUDELKA_CH_MMAP_ONLY
 template <>
 InternalRouteResult directShortestPathSearch(SearchEngineData<mld::Algorithm> &engine_working_data,
                                              const DataFacade<mld::Algorithm> &facade,
@@ -86,5 +89,7 @@ InternalRouteResult directShortestPathSearch(SearchEngineData<mld::Algorithm> &e
                         unpacked_path.nodes,
                         unpacked_path.edges);
 }
+
+#endif
 
 } // namespace osrm::engine::routing_algorithms

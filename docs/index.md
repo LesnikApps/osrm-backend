@@ -19,22 +19,16 @@ hero:
 features:
   - icon: 🚗
     title: Route Service
-    details: Find the fastest path between coordinates with support for alternative routes and turn-by-turn instructions.
+    details: Find the fastest path between coordinates with support for turn-by-turn instructions.
   - icon: 📊
     title: Table Service
     details: Compute time and distance matrices between multiple locations for optimization problems.
-  - icon: 🗺️
-    title: Map Matching
-    details: Match GPS traces to the road network with high accuracy using the Match service.
   - icon: 🎯
     title: Trip Planning
     details: Solve the traveling salesman problem with the Trip service for optimal route ordering.
   - icon: 📍
     title: Nearest Service
     details: Snap coordinates to the street network and find the nearest road segments.
-  - icon: 🎨
-    title: Tile Service
-    details: Generate vector tiles for visualizing the road network and routing data.
 ---
 
 ## Getting Started

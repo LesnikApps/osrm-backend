@@ -40,14 +40,14 @@ namespace osrm::engine::api
  *
  * Holds member attributes:
  *  - steps: return route step for each route leg
- *  - alternatives: tries to find alternative routes
+ *  - alternatives: only false or 0 is supported in Dudelka
  *  - geometries: route geometry encoded in Polyline, Polyline6 or GeoJSON
  *  - overview: adds overview geometry either Full, Simplified (according to highest zoom level) or
  *              False (not at all)
  *  - continue_straight: enable or disable continue_straight (disabled by default)
  *
  * \see OSRM, Coordinate, Hint, Bearing, RouteParame, RouteParameters, TableParameters,
- *      NearestParameters, TripParameters, MatchParameters and TileParameters
+ *      NearestParameters and TripParameters
  */
 struct RouteParameters : public BaseParameters
 {

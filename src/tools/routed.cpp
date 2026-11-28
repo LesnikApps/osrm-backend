@@ -118,6 +118,13 @@ inline unsigned generateServerProgramOptions(const int argc,
     using std::filesystem::path;
 
     const auto hardware_threads = std::max<int>(1, std::thread::hardware_concurrency());
+#ifdef DUDELKA_CH_MMAP_ONLY
+    constexpr int default_threads = 1;
+    constexpr bool default_mmap = true;
+#else
+    const int default_threads = hardware_threads;
+    constexpr bool default_mmap = false;
+#endif
 
     // declare a group of options that will be allowed only on command line
     boost::program_options::options_description generic_options("Options");
@@ -144,7 +151,7 @@ inline unsigned generateServerProgramOptions(const int argc,
          value<int>(&ip_port)->default_value(5000),
          "TCP/IP port") //
         ("threads,t",
-         value<int>(&requested_thread_num)->default_value(hardware_threads),
+         value<int>(&requested_thread_num)->default_value(default_threads),
          "Number of threads to use") //
         ("keepalive-timeout,k",
          value<short>(&keepalive_timeout)->default_value(5),
@@ -156,7 +163,7 @@ inline unsigned generateServerProgramOptions(const int argc,
          value<std::filesystem::path>(&config.memory_file),
          "DEPRECATED: Will behave the same as --mmap.")(
             "mmap,m",
-            value<bool>(&config.use_mmap)->implicit_value(true)->default_value(false),
+            value<bool>(&config.use_mmap)->implicit_value(true)->default_value(default_mmap),
             "Map datafiles directly, do not use any additional memory.") //
         ("dataset-name",
          value<std::string>(&config.dataset_name),
@@ -178,21 +185,12 @@ inline unsigned generateServerProgramOptions(const int argc,
         ("max-table-size",
          value<int>(&config.max_locations_distance_table)->default_value(100),
          "Max. locations supported in distance table query") //
-        ("max-matching-size",
-         value<int>(&config.max_locations_map_matching)->default_value(100),
-         "Max. locations supported in map matching query") //
         ("max-nearest-size",
          value<int>(&config.max_results_nearest)->default_value(100),
          "Max. results supported in nearest query") //
         ("max-nearest-locations",
          value<int>(&config.max_locations_nearest)->default_value(10),
          "Max. locations supported in nearest query") //
-        ("max-alternatives",
-         value<int>(&config.max_alternatives)->default_value(3),
-         "Max. number of alternatives supported in the MLD route query") //
-        ("max-matching-radius",
-         value<double>(&config.max_radius_map_matching)->default_value(-1.0),
-         "Max. radius size supported in map matching query. Default: unlimited.") //
         ("default-radius",
          value<double>(&config.default_radius)->default_value(-1.0),
          "Default radius size for queries. Default: unlimited.")(
@@ -259,6 +257,21 @@ inline unsigned generateServerProgramOptions(const int argc,
     }
 
     boost::program_options::notify(option_variables);
+#ifdef DUDELKA_CH_MMAP_ONLY
+    if (config.algorithm != EngineConfig::Algorithm::CH || config.use_shared_memory ||
+        !config.use_mmap || !config.memory_file.empty() || !config.dataset_name.empty())
+    {
+        util::Log(logERROR) << "Dudelka runtime requires CH and direct mmap";
+        return INIT_FAILED;
+    }
+#endif
+    if (requested_thread_num < 1)
+    {
+        util::Log(logERROR) << "At least one worker thread is required";
+        return INIT_FAILED;
+    }
+    // Clamp before the successful early return, not just when printing help.
+    requested_thread_num = std::min(hardware_threads, requested_thread_num);
 
     if (max_header_size == 0)
     {
@@ -282,9 +295,6 @@ inline unsigned generateServerProgramOptions(const int argc,
     {
         util::Log(logWARNING) << "Shared memory settings conflict with path settings.";
     }
-
-    // Adjust number of threads to hardware concurrency
-    requested_thread_num = std::min(hardware_threads, requested_thread_num);
 
     std::cout << visible_options;
     return INIT_OK_DO_NOT_START_ENGINE;

@@ -26,11 +26,34 @@ is made in this phase.
 
 ## Phase 2: engine dependency cleanup
 
+Match and Tile HTTP/C++ services, parsers and dedicated routing implementations
+are removed. Alternative route searches are removed; `alternatives=false` and
+`alternatives=0` remain accepted, positive requests return `NotImplemented`.
+The normal CH and MLD shortest-path and matrix searches are unchanged.
+Unused CH secondary/tertiary heaps and map-matching TLS heaps are removed.
+The MLD matching helper type and profile/storage fields remain for the MLD and
+serialization audit; this phase does not change the serialized graph contract.
+
+
 Keep Route, Nearest, Table, Trip, JSON, geometry, hints, distance annotations,
 R-tree, access rules, Lua preprocessing and intersection bearings (the Rust
-navigation-stress implementation reads step intersections). Audit and then
-exclude MLD runtime searches, Match, Tile, alternatives, shared/process-memory
-providers and FlatBuffers. Do not delete partitioner, guidance or storage code
+navigation-stress implementation reads step intersections).
+
+The Debian production build now enables `DUDELKA_CH_MMAP_ONLY`: no MLD search
+implementations or process/shared-memory allocators are compiled into ENGINE,
+only CH is instantiated, and the router defaults to one worker and direct mmap.
+Explicit MLD, non-mmap and shared-memory startup modes are rejected.
+CH query storage ignores cells, partition, mldgr and cell_metrics files even
+if present, including the native-turn-format probe. The partitioner remains
+available for CH preprocessing/locality. No graph format changes.
+
+This is an intermediate build split: a separate native developer build with
+`DUDELKA_CH_MMAP_ONLY=OFF` retains the remaining upstream MLD and storage
+regression tests while the shared preprocessing dependencies are audited.
+FlatBuffers response serialization, schemas, and the FlatBuffers and vtzero
+build dependencies are removed. Only JSON is supported by GET and POST;
+unsupported binary formats are rejected as InvalidQuery. Next remove the
+remaining unused MLD and storage-provider code paths from the source tree. Do not delete partitioner, guidance or storage code
 merely because a related endpoint is unused. The new master compact data path
 and common storage types require a fresh dependency audit. No claim of RAM
 savings from removing packaging and wrappers.

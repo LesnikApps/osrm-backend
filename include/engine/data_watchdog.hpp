@@ -78,12 +78,6 @@ class DataWatchdogImpl<AlgorithmT, datafacade::ContiguousInternalMemoryDataFacad
         std::shared_lock<std::shared_mutex> swap_lock(factory_mutex);
         return facade_factory.Get(params);
     }
-    std::shared_ptr<const Facade> Get(const api::TileParameters &params) const
-    {
-        // make sure facade_factory stays stable while we call Get()
-        std::shared_lock<std::shared_mutex> swap_lock(factory_mutex);
-        return facade_factory.Get(params);
-    }
 
   private:
     void Run()

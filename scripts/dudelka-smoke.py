@@ -6,8 +6,9 @@ from pathlib import Path
 import subprocess
 import tempfile
 import time
+from urllib.error import HTTPError
 from urllib.parse import urlencode
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 
 def docker(*args):
@@ -34,10 +35,22 @@ def request(base, service, points, **options):
     url = f"{base}/{service}/v1/foot/{points}"
     if options:
         url += "?" + urlencode(options, safe=";")
-    with urlopen(url, timeout=5) as response:
-        data = json.load(response)
+    try:
+        with urlopen(url, timeout=5) as response:
+            data = json.load(response)
+    except HTTPError as error:
+        raise AssertionError((url, error.code, error.read().decode(errors="replace"))) from error
     assert data["code"] == "Ok", (url, data)
     return data
+
+
+def rejected(base, path, expected):
+    try:
+        with urlopen(base + path, timeout=5) as response:
+            data = json.load(response)
+    except HTTPError as error:
+        data = json.load(error)
+    assert data["code"] == expected, (path, data)
 
 
 def run_smoke(tools, runtime):
@@ -48,9 +61,23 @@ def run_smoke(tools, runtime):
                "-t", "1", "-p", "/opt/foot.lua", "/data/tiny.osm")
         docker("run", "--rm", "-v", mount, tools, "osrm-contract",
                "-t", "1", "/data/tiny.osrm")
+        # Deliberately invalid unused MLD/partition shards must not be opened by CH.
+        for suffix in ("cells", "partition", "mldgr", "cell_metrics"):
+            (Path(tmp) / ("tiny.osrm." + suffix)).write_bytes(b"unused")
+        # Reject unsupported startup modes even for a valid CH dataset.
+        for flags in (["--algorithm", "mld"], ["--mmap=0"],
+                      ["--shared-memory=1"], ["--threads", "0"]):
+            proc = subprocess.run(["docker", "run", "--rm", "-v", mount + ":ro",
+                                   runtime, "osrm-routed", "--trial=1", *flags,
+                                   "/data/tiny.osrm"],
+                                  capture_output=True, text=True, timeout=20)
+            assert proc.returncode != 0, (flags, proc.stdout, proc.stderr)
+            expected = ("At least one worker thread" if flags == ["--threads", "0"]
+                        else "Dudelka runtime requires")
+            assert expected in proc.stderr + proc.stdout, (
+                flags, expected, proc.returncode, proc.stdout, proc.stderr)
         cid = docker("run", "-d", "--publish", "127.0.0.1::5000",
                      "-v", mount + ":ro", runtime, "osrm-routed",
-                     "--algorithm", "ch", "--mmap", "--threads", "1",
                      "--ip", "0.0.0.0", "/data/tiny.osrm")
         try:
             base = "http://" + docker("port", cid, "5000/tcp")
@@ -67,6 +94,7 @@ def run_smoke(tools, runtime):
                     time.sleep(0.5)
             else:
                 raise RuntimeError("OSRM did not start: " + docker("logs", cid))
+            assert "Threads: 1" in docker("logs", cid)
             route = data["routes"][0]
             assert route["duration"] > 0 and route["distance"] > 0
             assert route["geometry"]["type"] == "LineString"
@@ -90,6 +118,45 @@ def run_smoke(tools, runtime):
             probe = request(base, "route", coords, overview="false", steps="false",
                             alternatives="false")
             assert probe["routes"][0]["duration"] == route["duration"]
+            rejected(base, "/match/v1/foot/" + coords, "InvalidService")
+            rejected(base, "/tile/v1/foot/tile(0,0,0).mvt", "InvalidService")
+            rejected(base, "/route/v1/foot/" + coords + "?alternatives=true",
+                     "NotImplemented")
+            rejected(base, "/route/v1/foot/" + coords + "?alternatives=2",
+                     "NotImplemented")
+            for service, points in (("route", coords), ("table", coords),
+                                    ("nearest", "3.001,45.000"), ("trip", coords)):
+                rejected(base, f"/{service}/v1/foot/{points}.flatbuffers",
+                         "InvalidQuery")
+            assert request(base, "route", coords + ".json", **options)["code"] == "Ok"
+            payload = {"coordinates": [[3.0, 45.0], [3.003, 45.0]],
+                       "format": "json", "overview": "false", "steps": False}
+            req = Request(base + "/route/v1/foot", data=json.dumps(payload).encode(),
+                          headers={"Content-Type": "application/json"})
+            try:
+                with urlopen(req, timeout=5) as response:
+                    posted = json.load(response)
+            except HTTPError as error:
+                raise AssertionError((payload, error.code,
+                                      error.read().decode(errors="replace"))) from error
+            assert posted["code"] == "Ok", posted
+            assert posted["routes"][0]["weight"] == probe["routes"][0]["weight"]
+            payload["format"] = "flatbuffers"
+            req = Request(base + "/route/v1/foot", data=json.dumps(payload).encode(),
+                          headers={"Content-Type": "application/json"})
+            try:
+                with urlopen(req, timeout=5) as response:
+                    raise AssertionError("Unsupported binary POST format accepted")
+            except HTTPError as error:
+                data = json.load(error)
+                assert data["code"] == "InvalidQuery", (payload, error.code, data)
+            zero = request(base, "route", coords, alternatives=0,
+                           overview="false", steps="false")
+            assert zero["routes"][0]["weight"] == probe["routes"][0]["weight"]
+        except Exception:
+            print("Router logs:", flush=True)
+            subprocess.run(["docker", "logs", cid], check=False)
+            raise
         finally:
             docker("rm", "-f", cid)
         subprocess.run(["docker", "run", "--rm", "--entrypoint", "sh", runtime,

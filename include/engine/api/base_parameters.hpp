@@ -56,7 +56,7 @@ namespace osrm::engine::api
  *                its opposite
  *
  * \see OSRM, Coordinate, Hint, Bearing, RouteParameters, TableParameters,
- *      NearestParameters, TripParameters, MatchParameters and TileParameters
+ *      NearestParameters and TripParameters
  */
 struct BaseParameters
 {
@@ -69,8 +69,7 @@ struct BaseParameters
 
     enum class OutputFormatType
     {
-        JSON,
-        FLATBUFFERS
+        JSON
     };
 
     std::vector<util::Coordinate> coordinates;

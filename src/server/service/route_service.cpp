@@ -52,10 +52,6 @@ engine::Status runRoute(OSRM &routing_machine,
         return engine::Status::Error;
     }
 
-    if (parameters.format == engine::api::BaseParameters::OutputFormatType::FLATBUFFERS)
-    {
-        result = flatbuffers::FlatBufferBuilder();
-    }
     return routing_machine.Route(parameters, result);
 }
 } // namespace

@@ -1,10 +1,8 @@
 #include "server/api/parameters_parser.hpp"
 
-#include "server/api/match_parameter_grammar.hpp"
 #include "server/api/nearest_parameter_grammar.hpp"
 #include "server/api/route_parameters_grammar.hpp"
 #include "server/api/table_parameter_grammar.hpp"
-#include "server/api/tile_parameter_grammar.hpp"
 #include "server/api/trip_parameter_grammar.hpp"
 
 #include <type_traits>
@@ -76,34 +74,5 @@ template <>
 std::optional<engine::api::TripParameters> parseParameters(std::string::iterator &iter,
                                                            const std::string::iterator end)
 { return detail::parseParameters<engine::api::TripParameters>(iter, end, trip_grammar::root_rule); }
-
-template <>
-std::optional<engine::api::MatchParameters> parseParameters(std::string::iterator &iter,
-                                                            const std::string::iterator end)
-{
-    return detail::parseParameters<engine::api::MatchParameters>(
-        iter, end, match_grammar::root_rule);
-}
-
-template <>
-std::optional<engine::api::TileParameters> parseParameters(std::string::iterator &iter,
-                                                           const std::string::iterator end)
-{
-    namespace x3 = boost::spirit::x3;
-    try
-    {
-        engine::api::TileParameters parameters;
-        const auto ok = x3::parse(iter, end, tile_rule, parameters);
-
-        if (ok && iter == end)
-            return parameters;
-    }
-    catch (const x3::expectation_failure<std::string::iterator> &failure)
-    {
-        iter = failure.where();
-    }
-
-    return std::nullopt;
-}
 
 } // namespace osrm::server::api

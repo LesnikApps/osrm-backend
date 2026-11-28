@@ -1,7 +1,7 @@
 ## Open Source Routing Machine
 
 OSRM (Open Source Routing Machine) is a high performance routing engine written in C++ designed to run on OpenStreetMap data.
-It provides various routing services including route finding, distance/duration tables, GPS trace matching, and traveling salesman problem solving.
+It provides various routing services including route finding, distance/duration tables, and traveling salesman problem solving.
 Dudelka uses the HTTP JSON API through its Rust backend. C++ interfaces remain for engine tests.
 Dudelka production targets CH, direct mmap, one worker per region. MLD remains during the engine dependency audit and in upstream regression tests.
 

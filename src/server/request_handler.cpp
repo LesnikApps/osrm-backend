@@ -130,17 +130,6 @@ void SendResponse(ServiceHandler::ResultT &result,
 
         util::json::render(current_reply.body(), std::get<util::json::Object>(result));
     }
-    else if (std::holds_alternative<flatbuffers::FlatBufferBuilder>(result))
-    {
-        auto &buffer = std::get<flatbuffers::FlatBufferBuilder>(result);
-        current_reply.body().resize(buffer.GetSize());
-        std::copy(buffer.GetBufferPointer(),
-                  buffer.GetBufferPointer() + buffer.GetSize(),
-                  current_reply.body().begin());
-
-        current_reply.set(bhttp::field::content_type,
-                          "application/x-flatbuffers;schema=osrm.engine.api.fbresult");
-    }
     else
     {
         BOOST_ASSERT(std::holds_alternative<std::string>(result));

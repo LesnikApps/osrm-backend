@@ -40,7 +40,7 @@ namespace osrm::engine::api
  *  - number of results: number of nearest segments that should be returned
  *
  * \see OSRM, Coordinate, Hint, Bearing, RouteParame, RouteParameters, TableParameters,
- *      NearestParameters, TripParameters, MatchParameters and TileParameters
+ *      NearestParameters and TripParameters
  */
 struct NearestParameters : public BaseParameters
 {

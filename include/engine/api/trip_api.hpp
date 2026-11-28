@@ -27,39 +27,9 @@ class TripAPI final : public RouteAPI
     {
         BOOST_ASSERT(sub_trips.size() == sub_routes.size());
 
-        if (std::holds_alternative<flatbuffers::FlatBufferBuilder>(response))
-        {
-            auto &fb_result = std::get<flatbuffers::FlatBufferBuilder>(response);
-            MakeResponse(sub_trips, sub_routes, candidates, fb_result);
-        }
-        else
-        {
-            auto &json_result = std::get<util::json::Object>(response);
-            MakeResponse(sub_trips, sub_routes, candidates, json_result);
-        }
-    }
-    void MakeResponse(const std::vector<std::vector<NodeID>> &sub_trips,
-                      const std::vector<InternalRouteResult> &sub_routes,
-                      const std::vector<PhantomNodeCandidates> &candidates,
-                      flatbuffers::FlatBufferBuilder &fb_result) const
-    {
-        auto data_timestamp = facade.GetTimestamp();
-        flatbuffers::Offset<flatbuffers::String> data_version_string;
-        if (!data_timestamp.empty())
-        {
-            data_version_string = fb_result.CreateString(data_timestamp);
-        }
+        auto &json_result = std::get<util::json::Object>(response);
+        MakeResponse(sub_trips, sub_routes, candidates, json_result);
 
-        auto response = MakeFBResponse(sub_routes,
-                                       fb_result,
-                                       [this, &fb_result, &sub_trips, &candidates]()
-                                       { return MakeWaypoints(fb_result, sub_trips, candidates); });
-
-        if (!data_timestamp.empty())
-        {
-            response->add_data_version(data_version_string);
-        }
-        fb_result.Finish(response->Finish());
     }
     void MakeResponse(const std::vector<std::vector<NodeID>> &sub_trips,
                       const std::vector<InternalRouteResult> &sub_routes,
@@ -112,30 +82,6 @@ class TripAPI final : public RouteAPI
                    point_index == std::numeric_limits<unsigned>::max();
         }
     };
-
-    flatbuffers::Offset<flatbuffers::Vector<flatbuffers::Offset<fbresult::Waypoint>>>
-    MakeWaypoints(flatbuffers::FlatBufferBuilder &fb_result,
-                  const std::vector<std::vector<NodeID>> &sub_trips,
-                  const std::vector<PhantomNodeCandidates> &candidates) const
-    {
-        std::vector<flatbuffers::Offset<fbresult::Waypoint>> waypoints;
-        waypoints.reserve(parameters.coordinates.size());
-
-        auto input_idx_to_trip_idx = MakeTripIndices(sub_trips);
-
-        for (auto input_index : util::irange<std::size_t>(0UL, parameters.coordinates.size()))
-        {
-            auto trip_index = input_idx_to_trip_idx[input_index];
-            BOOST_ASSERT(!trip_index.NotUsed());
-
-            auto waypoint = BaseAPI::MakeWaypoint(&fb_result, candidates[input_index]);
-            waypoint->add_waypoint_index(trip_index.point_index);
-            waypoint->add_trips_index(trip_index.sub_trip_index);
-            waypoints.push_back(waypoint->Finish());
-        }
-
-        return fb_result.CreateVector(waypoints);
-    }
 
     util::json::Array MakeWaypoints(const std::vector<std::vector<NodeID>> &sub_trips,
                                     const std::vector<PhantomNodeCandidates> &candidates) const

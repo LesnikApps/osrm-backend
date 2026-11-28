@@ -19,11 +19,9 @@ class ViaRoutePlugin final : public BasePlugin
 {
   private:
     const int max_locations_viaroute;
-    const int max_alternatives;
 
   public:
     explicit ViaRoutePlugin(int max_locations_viaroute,
-                            int max_alternatives,
                             std::optional<double> default_radius);
 
     Status HandleRequest(const RoutingAlgorithmsInterface &algorithms,
