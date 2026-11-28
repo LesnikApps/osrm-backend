@@ -6,10 +6,30 @@
 
 #include "util/coordinate.hpp"
 
+#include <optional>
 #include <vector>
 
 namespace osrm::engine::area
 {
+
+struct LegGeodesic
+{
+    std::vector<util::Coordinate> bends;
+    std::vector<NodeID> nodes;
+    double walking_speed;
+};
+
+struct EndpointWalk
+{
+    NodeID vertex;
+    double seconds;
+};
+
+std::optional<LegGeodesic> findLegGeodesic(const datafacade::BaseDataFacade &facade,
+                                           const PhantomEndpoints &endpoints);
+
+std::optional<EndpointWalk> findEndpointWalk(const datafacade::BaseDataFacade &facade,
+                                             const PhantomNode &phantom);
 
 /**
  * @brief Replace any leg that runs inside one open area with the geodesic, when shorter.

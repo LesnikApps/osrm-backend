@@ -7,6 +7,7 @@
 #include "engine/algorithm.hpp"
 #include "engine/datafacade.hpp"
 #include "engine/internal_route_result.hpp"
+#include "engine/packed_route_result.hpp"
 #include "engine/phantom_node.hpp"
 #include "engine/search_engine_data.hpp"
 
@@ -86,8 +87,8 @@ std::vector<NodeID> getBackwardForceNodes(const PhantomCandidatesToTarget &candi
 std::vector<NodeID> getForceStepNodes(const PhantomEndpointCandidates &candidates);
 
 // Find the specific phantom node endpoints for a given path from a list of candidates.
-PhantomEndpoints endpointsFromCandidates(const PhantomEndpointCandidates &candidates,
-                                         const std::vector<NodeID> &path);
+PhantomEndpoints
+endpointsFromCandidates(const PhantomEndpointCandidates &candidates, NodeID source, NodeID target);
 
 template <typename HeapNodeT>
 inline bool shouldForceStep(const std::vector<NodeID> &force_nodes,
@@ -176,6 +177,12 @@ void insertTargetInHeap(ManyToManyQueryHeap &heap, const PhantomNodeCandidates &
     }
 }
 
+inline std::size_t phantomSegmentIndex(std::size_t count, const PhantomNode &phantom, bool reverse)
+{
+    const auto position = static_cast<std::size_t>(phantom.fwd_segment_position);
+    return reverse ? count - position - 1 : position;
+}
+
 template <typename FacadeT>
 void annotatePath(const FacadeT &facade,
                   const PhantomEndpoints &endpoints,
@@ -236,12 +243,6 @@ void annotatePath(const FacadeT &facade,
                    facade.GetUncompressedReverseDatasources(geometry.id));
     };
 
-    const auto segment_index = [](std::size_t count, const PhantomNode &phantom, bool reverse)
-    {
-        const auto position = static_cast<std::size_t>(phantom.fwd_segment_position);
-        return reverse ? count - position - 1 : position;
-    };
-
     auto node_from = unpacked_nodes.begin(), node_last = std::prev(unpacked_nodes.end());
     for (auto edge = unpacked_edges.begin(); node_from != node_last; ++node_from, ++edge)
     {
@@ -254,9 +255,9 @@ void annotatePath(const FacadeT &facade,
                         [&](std::size_t size)
                         {
                             const auto start = unpacked_path.empty()
-                                                   ? segment_index(size,
-                                                                   endpoints.source_phantom,
-                                                                   start_traversed_in_reverse)
+                                                   ? phantomSegmentIndex(size,
+                                                                         endpoints.source_phantom,
+                                                                         start_traversed_in_reverse)
                                                    : 0;
                             BOOST_ASSERT(start < size);
                             return std::pair{start, size};
@@ -278,19 +279,19 @@ void annotatePath(const FacadeT &facade,
         unpacked_path.empty() && facade.GetGeometryIndex(source_node_id).id == target_geometry.id;
 
     // The segment containing the destination is represented by the target phantom.
-    append_geometry(
-        target_geometry,
-        target_node_id,
-        [&](std::size_t size)
-        {
-            const auto start =
-                is_local_path
-                    ? segment_index(size, endpoints.source_phantom, target_traversed_in_reverse)
-                    : 0;
-            const auto end =
-                segment_index(size, endpoints.target_phantom, target_traversed_in_reverse);
-            return std::pair{start, end};
-        });
+    append_geometry(target_geometry,
+                    target_node_id,
+                    [&](std::size_t size)
+                    {
+                        const auto start = is_local_path
+                                               ? phantomSegmentIndex(size,
+                                                                     endpoints.source_phantom,
+                                                                     target_traversed_in_reverse)
+                                               : 0;
+                        const auto end = phantomSegmentIndex(
+                            size, endpoints.target_phantom, target_traversed_in_reverse);
+                        return std::pair{start, end};
+                    });
 
     if (!unpacked_path.empty())
     {
@@ -360,7 +361,8 @@ InternalRouteResult extractRoute(const DataFacade<AlgorithmT> &facade,
         return raw_route_data;
     }
 
-    auto phantom_endpoints = endpointsFromCandidates(endpoint_candidates, unpacked_nodes);
+    auto phantom_endpoints =
+        endpointsFromCandidates(endpoint_candidates, unpacked_nodes.front(), unpacked_nodes.back());
     raw_route_data.leg_endpoints = {phantom_endpoints};
 
     raw_route_data.shortest_path_weight = weight;
@@ -377,6 +379,30 @@ InternalRouteResult extractRoute(const DataFacade<AlgorithmT> &facade,
                  raw_route_data.unpacked_path_segments.front());
 
     return raw_route_data;
+}
+
+template <typename FacadeT>
+InternalRouteResult unpackRoute(const FacadeT &facade, const PackedRouteResult &packed)
+{
+    InternalRouteResult route;
+    route.shortest_path_weight = packed.weight;
+    route.unpacked_path_segments.resize(packed.legs.size());
+    route.leg_endpoints.reserve(packed.legs.size());
+    route.source_traversed_in_reverse.reserve(packed.legs.size());
+    route.target_traversed_in_reverse.reserve(packed.legs.size());
+    for (std::size_t i = 0; i < packed.legs.size(); ++i)
+    {
+        const auto &leg = packed.legs[i];
+        const auto path = packed.path(leg);
+        unpackPath(
+            facade, path.begin(), path.end(), leg.endpoints, route.unpacked_path_segments[i]);
+        route.leg_endpoints.push_back(leg.endpoints);
+        route.source_traversed_in_reverse.push_back(
+            path.front() != leg.endpoints.source_phantom.forward_segment_id.id);
+        route.target_traversed_in_reverse.push_back(
+            path.back() != leg.endpoints.target_phantom.forward_segment_id.id);
+    }
+    return route;
 }
 
 template <typename FacadeT> EdgeDistance computeEdgeDistance(const FacadeT &facade, NodeID node_id)

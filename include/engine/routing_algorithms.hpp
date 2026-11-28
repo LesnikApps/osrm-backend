@@ -10,9 +10,12 @@
 #include "engine/routing_algorithms/shortest_path.hpp"
 
 #include <numeric>
+#include <type_traits>
 
 namespace osrm::engine
 {
+
+template <routing_algorithms::RoutingAlgorithm Algorithm> class RoutingAlgorithms;
 
 class RoutingAlgorithmsInterface
 {
@@ -33,6 +36,8 @@ class RoutingAlgorithmsInterface
                      const bool calculate_distance) const = 0;
 
     virtual const DataFacadeBase &GetFacade() const = 0;
+    virtual const RoutingAlgorithms<routing_algorithms::ch::Algorithm> *GetCHAlgorithms() const
+    { return nullptr; }
 
     virtual bool HasShortestPathSearch() const = 0;
     virtual bool HasDirectShortestPathSearch() const = 0;
@@ -69,6 +74,29 @@ class RoutingAlgorithms final : public RoutingAlgorithmsInterface
                      const bool calculate_distance) const final override;
 
     const DataFacadeBase &GetFacade() const final override { return *facade; }
+
+    const RoutingAlgorithms<routing_algorithms::ch::Algorithm> *
+    GetCHAlgorithms() const final override
+    {
+        if constexpr (std::is_same_v<Algorithm, routing_algorithms::ch::Algorithm>)
+            return this;
+        else
+            return nullptr;
+    }
+
+    const DataFacade<Algorithm> &GetAlgorithmFacade() const { return *facade; }
+
+    PackedRouteResult
+    PackedShortestPathSearch(const std::vector<PhantomNodeCandidates> &waypoint_candidates,
+                             std::optional<bool> continue_straight_at_waypoint) const
+        requires std::is_same_v<Algorithm, routing_algorithms::ch::Algorithm>
+    {
+        if (waypoint_candidates.size() == 2)
+            return routing_algorithms::directPackedShortestPathSearch(
+                heaps, *facade, {waypoint_candidates[0], waypoint_candidates[1]});
+        return routing_algorithms::packedShortestPathSearch(
+            heaps, *facade, waypoint_candidates, continue_straight_at_waypoint);
+    }
 
     bool HasShortestPathSearch() const final override
     { return routing_algorithms::HasShortestPathSearch<Algorithm>::value; }

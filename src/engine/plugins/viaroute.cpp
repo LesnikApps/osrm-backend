@@ -107,22 +107,21 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
 
     const auto search = [&](std::vector<PhantomNodeCandidates> &snapped)
     {
-        InternalManyRoutesResult routes;
+        InternalRouteResult route;
         if (snapped.size() == 2 && algorithms.HasDirectShortestPathSearch())
-            routes = algorithms.DirectShortestPathSearch({snapped[0], snapped[1]});
+            route = algorithms.DirectShortestPathSearch({snapped[0], snapped[1]});
         else
-            routes = algorithms.ShortestPathSearch(snapped, route_parameters.continue_straight);
+            route = algorithms.ShortestPathSearch(snapped, route_parameters.continue_straight);
 
-        BOOST_ASSERT(!routes.routes.empty());
-        if (routes.routes.front().is_valid())
+        if (route.is_valid())
         {
             std::vector<PhantomNodeCandidates *> waypoints;
             waypoints.reserve(snapped.size());
             for (auto &group : snapped)
                 waypoints.push_back(&group);
-            area::useGeodesicWhereShorter(facade, routes.routes.front(), waypoints);
+            area::useGeodesicWhereShorter(facade, route, waypoints);
         }
-        return routes;
+        return route;
     };
 
     using SmartSnap = api::RouteParameters::SmartSnap;
@@ -132,16 +131,19 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
         (route_parameters.smart_snap == SmartSnap::InitialPair && coordinates.size() == 2);
     auto snapped_phantoms = smart ? SnapPhantomNodes(phantom_node_pairs)
                                   : SnapPhantomNodes(std::move(phantom_node_pairs));
-    auto routes = search(snapped_phantoms);
-
-    if (routes.routes.front().is_valid())
+    if (route_parameters.compact)
     {
-        if (route_parameters.compact)
+        const auto respond =
+            [&](const auto &run_search, const auto &duration, const auto &route_facade)
         {
+            auto route = run_search(snapped_phantoms);
+            if (!route.is_valid())
+                return false;
+
             auto inputs = coordinates;
             if (smart)
             {
-                auto best = routeDuration(routes.routes.front());
+                auto best = duration(route);
                 const auto threshold = best - EdgeDuration{1200};
                 const auto nearby = [&](util::Coordinate input)
                 {
@@ -161,15 +163,18 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
                 const auto use_trial = [&](std::vector<PhantomCandidateAlternatives> alternatives)
                 {
                     auto snapped = SnapPhantomNodes(std::move(alternatives));
-                    auto trial = search(snapped);
-                    if (!trial.routes.front().is_valid())
+                    auto trial = run_search(snapped);
+                    if (!trial.is_valid())
                         return false;
-                    auto duration = routeDuration(trial.routes.front());
-                    if (coordinates.size() > 2 && (duration > threshold || duration >= best))
-                        return false;
-                    best = duration;
+                    if (coordinates.size() > 2)
+                    {
+                        const auto trial_duration = duration(trial);
+                        if (trial_duration > threshold || trial_duration >= best)
+                            return false;
+                        best = trial_duration;
+                    }
                     snapped_phantoms = std::move(snapped);
-                    routes = std::move(trial);
+                    route = std::move(trial);
                     return true;
                 };
                 if (best >= EdgeDuration{1200})
@@ -245,10 +250,31 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
                 }
             }
             api::makeCompactRoute(
-                facade, route_parameters, routes.routes.front(), snapped_phantoms, inputs, result);
+                route_facade, route_parameters, route, snapped_phantoms, inputs, result);
+            return true;
+        };
+        if (const auto *ch = algorithms.GetCHAlgorithms())
+        {
+            const auto &ch_facade = ch->GetAlgorithmFacade();
+            const auto run_search = [&](auto &snapped)
+            {
+                return api::prepareCompactRoute(
+                    ch_facade,
+                    ch->PackedShortestPathSearch(snapped, route_parameters.continue_straight),
+                    snapped);
+            };
+            const auto duration = [&](const api::CompactRoute &route)
+            { return api::compactRouteDuration(ch_facade, route); };
+            if (respond(run_search, duration, ch_facade))
+                return Status::Ok;
+        }
+        else if (respond(search, routeDuration, facade))
+        {
             return Status::Ok;
         }
-
+    }
+    else if (auto route = search(snapped_phantoms); route.is_valid())
+    {
         auto collapse_legs = !route_parameters.waypoints.empty();
         if (collapse_legs)
         {
@@ -264,45 +290,33 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
             // This gets validated earlier, but double-checking here, jic
             BOOST_ASSERT(waypoint_legs.front());
             BOOST_ASSERT(waypoint_legs.back());
-            for (std::size_t i = 0; i < routes.routes.size(); i++)
-            {
-                routes.routes[i] = CollapseInternalRouteResult(routes.routes[i], waypoint_legs);
-            }
+            route = CollapseInternalRouteResult(route, waypoint_legs);
         }
 
-        api::RouteAPI{facade, route_parameters}.MakeResponse(routes, snapped_phantoms, result);
+        api::RouteAPI{facade, route_parameters}.MakeResponse(
+            InternalManyRoutesResult{std::move(route)}, snapped_phantoms, result);
+        return Status::Ok;
     }
-    else
+
+    const auto all_in_same_component =
+        [](const std::vector<PhantomNodeCandidates> &waypoint_candidates)
     {
-        const auto all_in_same_component =
-            [](const std::vector<PhantomNodeCandidates> &waypoint_candidates)
-        {
-            return std::any_of(
-                waypoint_candidates.front().begin(),
-                waypoint_candidates.front().end(),
-                // For each of the first possible phantoms, check if all other
-                // positions in the list have a phantom from the same component.
-                [&](const PhantomNode &phantom)
-                {
-                    const auto component_id = phantom.component.id;
-                    return std::all_of(
-                        std::next(waypoint_candidates.begin()),
-                        std::end(waypoint_candidates),
-                        [component_id](const PhantomNodeCandidates &candidates)
-                        { return candidatesHaveComponent(candidates, component_id); });
-                });
-        };
+        return std::any_of(waypoint_candidates.front().begin(),
+                           waypoint_candidates.front().end(),
+                           [&](const PhantomNode &phantom)
+                           {
+                               const auto component_id = phantom.component.id;
+                               return std::all_of(
+                                   std::next(waypoint_candidates.begin()),
+                                   std::end(waypoint_candidates),
+                                   [component_id](const PhantomNodeCandidates &candidates)
+                                   { return candidatesHaveComponent(candidates, component_id); });
+                           });
+    };
 
-        if (!all_in_same_component(snapped_phantoms))
-        {
-            return Error("NoRoute", "Impossible route between points", result);
-        }
-        else
-        {
-            return Error("NoRoute", "No route found between points", result);
-        }
-    }
-
-    return Status::Ok;
+    return Error("NoRoute",
+                 all_in_same_component(snapped_phantoms) ? "No route found between points"
+                                                         : "Impossible route between points",
+                 result);
 }
 } // namespace osrm::engine::plugins

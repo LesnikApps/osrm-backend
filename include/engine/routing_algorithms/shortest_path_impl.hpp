@@ -168,40 +168,6 @@ void search(SearchEngineData<Algorithm> &engine_working_data,
 }
 
 template <typename Algorithm>
-void unpackLegs(const DataFacade<Algorithm> &facade,
-                const std::vector<PhantomEndpoints> &leg_endpoints,
-                const std::vector<size_t> &route_path_indices,
-                const std::vector<NodeID> &total_packed_path,
-                const std::vector<std::size_t> &packed_leg_begin,
-                const EdgeWeight shortest_path_weight,
-                InternalRouteResult &raw_route_data)
-{
-    raw_route_data.unpacked_path_segments.resize(route_path_indices.size());
-
-    raw_route_data.shortest_path_weight = shortest_path_weight;
-
-    for (const auto current_leg : util::irange<std::size_t>(0UL, route_path_indices.size()))
-    {
-        auto leg_begin =
-            total_packed_path.begin() + packed_leg_begin[route_path_indices[current_leg]];
-        auto leg_end =
-            total_packed_path.begin() + packed_leg_begin[route_path_indices[current_leg] + 1];
-        const auto &unpack_phantom_node_pair = leg_endpoints[current_leg];
-        unpackPath(facade,
-                   leg_begin,
-                   leg_end,
-                   unpack_phantom_node_pair,
-                   raw_route_data.unpacked_path_segments[current_leg]);
-
-        raw_route_data.source_traversed_in_reverse.push_back(
-            (*leg_begin != leg_endpoints[current_leg].source_phantom.forward_segment_id.id));
-        raw_route_data.target_traversed_in_reverse.push_back(
-            (*std::prev(leg_end) !=
-             leg_endpoints[current_leg].target_phantom.forward_segment_id.id));
-    }
-}
-
-template <typename Algorithm>
 inline void initializeHeap(SearchEngineData<Algorithm> &engine_working_data,
                            const DataFacade<Algorithm> &facade)
 {
@@ -223,74 +189,38 @@ inline void initializeHeap<mld::Algorithm>(SearchEngineData<mld::Algorithm> &eng
 }
 #endif
 
-template <typename Algorithm>
-InternalRouteResult
-constructRouteResult(const DataFacade<Algorithm> &facade,
-                     const std::vector<PhantomNodeCandidates> &waypoint_candidates,
+PackedRouteResult
+constructPackedRoute(const std::vector<PhantomNodeCandidates> &waypoint_candidates,
                      const std::vector<std::size_t> &route_path_indices,
-                     const std::vector<NodeID> &packed_paths,
-                     const std::vector<size_t> &packed_path_begin,
-                     const EdgeWeight min_weight)
+                     std::vector<NodeID> packed_paths,
+                     const std::vector<std::size_t> &packed_path_begin,
+                     EdgeWeight weight)
 {
-
-    InternalRouteResult raw_route_data;
-    // Find the start/end phantom endpoints
-    std::vector<PhantomEndpoints> path_endpoints;
-    for (const auto i : util::irange<std::size_t>(0UL, waypoint_candidates.size() - 1))
+    PackedRouteResult route;
+    route.nodes = std::move(packed_paths);
+    route.weight = weight;
+    route.legs.reserve(route_path_indices.size());
+    for (std::size_t i = 0; i < route_path_indices.size(); ++i)
     {
-        const auto &source_candidates = waypoint_candidates[i];
-        const auto &target_candidates = waypoint_candidates[i + 1];
         const auto path_index = route_path_indices[i];
-        const auto start_node = packed_paths[packed_path_begin[path_index]];
-        const auto end_node = packed_paths[packed_path_begin[path_index + 1] - 1];
-
-        auto source_it =
-            std::find_if(source_candidates.begin(),
-                         source_candidates.end(),
-                         [&start_node](const auto &source_phantom)
-                         {
-                             // per role, as endpointsFromCandidates: a candidate
-                             // may share its ids with another that serves the
-                             // other role
-                             return (source_phantom.IsValidForwardSource() &&
-                                     start_node == source_phantom.forward_segment_id.id) ||
-                                    (source_phantom.IsValidReverseSource() &&
-                                     start_node == source_phantom.reverse_segment_id.id);
-                         });
-        BOOST_ASSERT(source_it != source_candidates.end());
-
-        auto target_it =
-            std::find_if(target_candidates.begin(),
-                         target_candidates.end(),
-                         [&end_node](const auto &target_phantom)
-                         {
-                             return (target_phantom.IsValidForwardTarget() &&
-                                     end_node == target_phantom.forward_segment_id.id) ||
-                                    (target_phantom.IsValidReverseTarget() &&
-                                     end_node == target_phantom.reverse_segment_id.id);
-                         });
-        BOOST_ASSERT(target_it != target_candidates.end());
-
-        path_endpoints.push_back({*source_it, *target_it});
-    };
-    raw_route_data.leg_endpoints = path_endpoints;
-
-    unpackLegs(facade,
-               path_endpoints,
-               route_path_indices,
-               packed_paths,
-               packed_path_begin,
-               min_weight,
-               raw_route_data);
-
-    return raw_route_data;
+        const auto begin = packed_path_begin[path_index];
+        const auto end = packed_path_begin[path_index + 1];
+        BOOST_ASSERT(begin < end);
+        route.legs.push_back(
+            {endpointsFromCandidates({waypoint_candidates[i], waypoint_candidates[i + 1]},
+                                     route.nodes[begin],
+                                     route.nodes[end - 1]),
+             begin,
+             end});
+    }
+    return route;
 }
 
 // Allows a uturn at the waypoints.
 // Given that all candidates for a waypoint have the same location,
 // this allows us to just find the shortest path from any of the source to any of the targets.
 template <typename Algorithm>
-InternalRouteResult
+PackedRouteResult
 shortestPathWithWaypointUTurns(SearchEngineData<Algorithm> &engine_working_data,
                                const DataFacade<Algorithm> &facade,
                                const std::vector<PhantomNodeCandidates> &waypoint_candidates)
@@ -337,10 +267,9 @@ shortestPathWithWaypointUTurns(SearchEngineData<Algorithm> &engine_working_data,
 
     std::vector<std::size_t> sequential_indices(packed_leg_begin.size() - 1);
     std::iota(sequential_indices.begin(), sequential_indices.end(), 0);
-    return constructRouteResult(facade,
-                                waypoint_candidates,
+    return constructPackedRoute(waypoint_candidates,
                                 sequential_indices,
-                                total_packed_path,
+                                std::move(total_packed_path),
                                 packed_leg_begin,
                                 total_weight);
 }
@@ -676,7 +605,7 @@ struct route_state
 // In this case we need to track paths to each of the waypoint candidate forward/reverse segments,
 // as each of them could be a leg in route shortest path.
 template <typename Algorithm>
-InternalRouteResult
+PackedRouteResult
 shortestPathWithWaypointContinuation(SearchEngineData<Algorithm> &engine_working_data,
                                      const DataFacade<Algorithm> &facade,
                                      const std::vector<PhantomNodeCandidates> &waypoint_candidates)
@@ -763,21 +692,20 @@ shortestPathWithWaypointContinuation(SearchEngineData<Algorithm> &engine_working
     std::tie(min_path_indices, min_weight) = route.getMinRoute();
     BOOST_ASSERT(min_path_indices.size() + 1 == waypoint_candidates.size());
 
-    return constructRouteResult(facade,
-                                waypoint_candidates,
+    return constructPackedRoute(waypoint_candidates,
                                 min_path_indices,
-                                route.total_packed_paths,
+                                std::move(route.total_packed_paths),
                                 route.packed_leg_begin,
                                 min_weight);
 }
 } // namespace
 
 template <typename Algorithm>
-InternalRouteResult
-shortestPathSearch(SearchEngineData<Algorithm> &engine_working_data,
-                   const DataFacade<Algorithm> &facade,
-                   const std::vector<PhantomNodeCandidates> &waypoint_candidates,
-                   const std::optional<bool> continue_straight_at_waypoint)
+PackedRouteResult
+packedShortestPathSearch(SearchEngineData<Algorithm> &engine_working_data,
+                         const DataFacade<Algorithm> &facade,
+                         const std::vector<PhantomNodeCandidates> &waypoint_candidates,
+                         const std::optional<bool> continue_straight_at_waypoint)
 {
     const bool allow_uturn_at_waypoint =
         !(continue_straight_at_waypoint ? *continue_straight_at_waypoint
@@ -792,6 +720,19 @@ shortestPathSearch(SearchEngineData<Algorithm> &engine_working_data,
         return shortestPathWithWaypointContinuation(
             engine_working_data, facade, waypoint_candidates);
     }
+}
+
+template <typename Algorithm>
+InternalRouteResult
+shortestPathSearch(SearchEngineData<Algorithm> &engine_working_data,
+                   const DataFacade<Algorithm> &facade,
+                   const std::vector<PhantomNodeCandidates> &waypoint_candidates,
+                   const std::optional<bool> continue_straight_at_waypoint)
+{
+    return unpackRoute(
+        facade,
+        packedShortestPathSearch(
+            engine_working_data, facade, waypoint_candidates, continue_straight_at_waypoint));
 }
 
 } // namespace osrm::engine::routing_algorithms

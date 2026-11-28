@@ -16,6 +16,13 @@ shortestPathSearch(SearchEngineData<Algorithm> &engine_working_data,
                    const std::vector<PhantomNodeCandidates> &waypoint_candidates,
                    const std::optional<bool> continue_straight_at_waypoint);
 
+template <typename Algorithm>
+PackedRouteResult
+packedShortestPathSearch(SearchEngineData<Algorithm> &engine_working_data,
+                         const DataFacade<Algorithm> &facade,
+                         const std::vector<PhantomNodeCandidates> &waypoint_candidates,
+                         const std::optional<bool> continue_straight_at_waypoint);
+
 } // namespace osrm::engine::routing_algorithms
 
 #endif /* OSRM_SHORTEST_PATH_HPP */

@@ -10,6 +10,7 @@
 #include "util/typedefs.hpp"
 
 #include <boost/assert.hpp>
+#include <boost/container/small_vector.hpp>
 
 namespace osrm::engine::routing_algorithms::ch
 {
@@ -172,87 +173,62 @@ void routingStep(const DataFacade<Algorithm> &facade,
     relaxOutgoingEdges<DIRECTION>(facade, heapNode, forward_heap);
 }
 
-/**
- * Given a sequence of connected `NodeID`s in the CH graph, performs a depth-first unpacking of
- * the shortcut
- * edges.  For every "original" edge found, it calls the `callback` with the two NodeIDs for the
- * edge, and the EdgeData
- * for that edge.
- *
- * The primary purpose of this unpacking is to expand a path through the CH into the original
- * route through the
- * pre-contracted graph.
- *
- * Because of the depth-first-search, the `callback` will effectively be called in sequence for
- * the original route
- * from beginning to end.
- *
- * @param packed_path_begin iterator pointing to the start of the NodeID list
- * @param packed_path_end iterator pointing to the end of the NodeID list
- * @param callback void(NodeID first, NodeID second, const EdgeID &) called for each
- * original edge found.
- */
-template <typename BidirectionalIterator, typename Callback>
-void unpackPath(const DataFacade<Algorithm> &facade,
-                BidirectionalIterator packed_path_begin,
-                BidirectionalIterator packed_path_end,
-                Callback &&callback)
+// Visit original edges in route order, keeping only the pending right branches of
+// the current shortcut on the stack.
+template <typename Iterator, typename Callback>
+void forEachUnpackedEdge(const DataFacade<Algorithm> &facade,
+                         Iterator begin,
+                         Iterator end,
+                         Callback &&callback)
 {
-    // make sure we have at least something to unpack
-    if (packed_path_begin == packed_path_end)
+    if (begin == end)
         return;
 
-    std::stack<std::pair<NodeID, NodeID>> recursion_stack;
-
-    // We have to push the path in reverse order onto the stack because it's LIFO.
-    for (auto current = std::prev(packed_path_end); current != packed_path_begin;
-         current = std::prev(current))
+    boost::container::small_vector<NodeID, 32> pending_targets;
+    for (auto next = std::next(begin); next != end; ++begin, ++next)
     {
-        recursion_stack.emplace(*std::prev(current), *current);
-    }
-
-    std::pair<NodeID, NodeID> edge;
-    while (!recursion_stack.empty())
-    {
-        edge = recursion_stack.top();
-        recursion_stack.pop();
-
-        // Look for an edge on the forward CH graph (.forward)
-        EdgeID smaller_edge_id = facade.FindSmallestEdge(
-            edge.first, edge.second, [](const auto &data) { return data.forward; });
-
-        // If we didn't find one there, the we might be looking at a part of the path that
-        // was found using the backward search.  Here, we flip the node order (.second, .first)
-        // and only consider edges with the `.backward` flag.
-        if (SPECIAL_EDGEID == smaller_edge_id)
+        auto from = *begin;
+        auto to = *next;
+        for (;;)
         {
-            smaller_edge_id = facade.FindSmallestEdge(
-                edge.second, edge.first, [](const auto &data) { return data.backward; });
-        }
+            auto edge =
+                facade.FindSmallestEdge(from, to, [](const auto &data) { return data.forward; });
+            if (edge == SPECIAL_EDGEID)
+                edge = facade.FindSmallestEdge(
+                    to, from, [](const auto &data) { return data.backward; });
 
-        // If we didn't find anything *still*, then something is broken and someone has
-        // called this function with bad values.
-        BOOST_ASSERT_MSG(smaller_edge_id != SPECIAL_EDGEID, "Invalid smaller edge ID");
+            BOOST_ASSERT_MSG(edge != SPECIAL_EDGEID, "Invalid smaller edge ID");
+            const auto &data = facade.GetEdgeData(edge);
+            BOOST_ASSERT_MSG(data.weight != std::numeric_limits<EdgeWeight>::max(),
+                             "edge weight invalid");
+            if (data.shortcut)
+            {
+                pending_targets.push_back(to);
+                to = data.turn_id;
+                continue;
+            }
 
-        const auto &data = facade.GetEdgeData(smaller_edge_id);
-        BOOST_ASSERT_MSG(data.weight != std::numeric_limits<EdgeWeight>::max(),
-                         "edge weight invalid");
-
-        // If the edge is a shortcut, we need to add the two halfs to the stack.
-        if (data.shortcut)
-        { // unpack
-            const NodeID middle_node_id = data.turn_id;
-            // Note the order here - we're adding these to a stack, so we
-            // want the first->middle to get visited before middle->second
-            recursion_stack.emplace(middle_node_id, edge.second);
-            recursion_stack.emplace(edge.first, middle_node_id);
-        }
-        else
-        {
-            // We found an original edge, call our callback.
-            callback(edge.first, edge.second, smaller_edge_id);
+            callback(from, to, edge, data.turn_id);
+            if (pending_targets.empty())
+                break;
+            from = to;
+            to = pending_targets.back();
+            pending_targets.pop_back();
         }
     }
+}
+
+template <typename Iterator, typename Callback>
+void unpackPath(const DataFacade<Algorithm> &facade,
+                Iterator begin,
+                Iterator end,
+                Callback &&callback)
+{
+    forEachUnpackedEdge(facade,
+                        begin,
+                        end,
+                        [&](NodeID from, NodeID to, EdgeID edge, EdgeID)
+                        { callback(from, to, edge); });
 }
 
 template <typename BidirectionalIterator>

@@ -14,49 +14,45 @@ namespace osrm::engine::routing_algorithms
 /// by the previous route.
 /// This variation is only an optimization for graphs with slow queries, for example
 /// not fully contracted graphs.
-template <>
-InternalRouteResult directShortestPathSearch(SearchEngineData<ch::Algorithm> &engine_working_data,
-                                             const DataFacade<ch::Algorithm> &facade,
-                                             const PhantomEndpointCandidates &endpoint_candidates)
+PackedRouteResult
+directPackedShortestPathSearch(SearchEngineData<ch::Algorithm> &engine_working_data,
+                               const DataFacade<ch::Algorithm> &facade,
+                               const PhantomEndpointCandidates &endpoint_candidates)
 {
     engine_working_data.InitializeOrClearFirstThreadLocalStorage(facade.GetNumberOfNodes());
     auto &forward_heap = *engine_working_data.forward_heap_1;
     auto &reverse_heap = *engine_working_data.reverse_heap_1;
 
-    EdgeWeight weight = INVALID_EDGE_WEIGHT;
-    std::vector<NodeID> packed_leg;
+    PackedRouteResult route;
     insertNodesInHeaps(forward_heap, reverse_heap, endpoint_candidates);
 
     search(engine_working_data,
            facade,
            forward_heap,
            reverse_heap,
-           weight,
-           packed_leg,
+           route.weight,
+           route.nodes,
            getForceStepNodes(endpoint_candidates),
            endpoint_candidates);
 
-    std::vector<NodeID> unpacked_nodes;
-    std::vector<EdgeID> unpacked_edges;
-
-    if (!packed_leg.empty())
+    if (route.is_valid())
     {
-        unpacked_nodes.reserve(packed_leg.size());
-        unpacked_edges.reserve(packed_leg.size());
-        unpacked_nodes.push_back(packed_leg.front());
-        ch::unpackPath(facade,
-                       packed_leg.begin(),
-                       packed_leg.end(),
-                       [&unpacked_nodes, &unpacked_edges](
-                           [[maybe_unused]] NodeID first, NodeID second, const auto &edge_id)
-                       {
-                           BOOST_ASSERT(first == unpacked_nodes.back());
-                           unpacked_nodes.push_back(second);
-                           unpacked_edges.push_back(edge_id);
-                       });
+        BOOST_ASSERT(!route.nodes.empty());
+        route.legs.push_back(
+            {endpointsFromCandidates(endpoint_candidates, route.nodes.front(), route.nodes.back()),
+             0,
+             route.nodes.size()});
     }
+    return route;
+}
 
-    return extractRoute(facade, weight, endpoint_candidates, unpacked_nodes, unpacked_edges);
+template <>
+InternalRouteResult directShortestPathSearch(SearchEngineData<ch::Algorithm> &engine_working_data,
+                                             const DataFacade<ch::Algorithm> &facade,
+                                             const PhantomEndpointCandidates &endpoint_candidates)
+{
+    return unpackRoute(
+        facade, directPackedShortestPathSearch(engine_working_data, facade, endpoint_candidates));
 }
 
 #ifndef DUDELKA_CH_MMAP_ONLY

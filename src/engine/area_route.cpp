@@ -20,9 +20,6 @@ constexpr double SAME_PLACE_METRES = 0.5;
 //! Nothing is worth replacing for less than this, and rounding alone can produce it.
 constexpr double WORTH_REPLACING_METRES = 1.0;
 
-//! Used only when an area cannot be found to ask; every meshed area carries its own.
-constexpr double DEFAULT_WALKING_SPEED = 1.4;
-
 double metres(const util::Coordinate a, const util::Coordinate b)
 { return util::coordinate_calculation::greatCircleDistance(a, b); }
 
@@ -141,6 +138,48 @@ void report(const std::vector<PhantomNodeCandidates *> &waypoints,
 
 } // namespace
 
+std::optional<LegGeodesic> findLegGeodesic(const datafacade::BaseDataFacade &facade,
+                                           const PhantomEndpoints &endpoints)
+{
+    const auto from = endpoints.source_phantom.input_location;
+    const auto to = endpoints.target_phantom.input_location;
+    if (!from.IsValid() || !to.IsValid())
+        return std::nullopt;
+
+    auto answer = geodesicAcross(facade, from, to);
+    if (!answer || answer->second.length < WORTH_REPLACING_METRES)
+        return std::nullopt;
+
+    auto &[area, geodesic] = *answer;
+    LegGeodesic leg{std::move(geodesic.bends), {}, area.walking_speed};
+    leg.nodes.reserve(leg.bends.size());
+    for (const auto bend : leg.bends)
+    {
+        const auto vertex = nodeAt(facade, bend);
+        if (!vertex)
+            return std::nullopt;
+        leg.nodes.push_back(*vertex);
+    }
+    return leg;
+}
+
+std::optional<EndpointWalk> findEndpointWalk(const datafacade::BaseDataFacade &facade,
+                                             const PhantomNode &phantom)
+{
+    const auto input = phantom.input_location;
+    if (!input.IsValid() || input == phantom.location)
+        return std::nullopt;
+
+    const auto areas = facade.GetOpenAreasAt(input);
+    if (areas.empty())
+        return std::nullopt;
+
+    const auto vertex = nodeAt(facade, phantom.location);
+    if (!vertex)
+        return std::nullopt;
+    return EndpointWalk{*vertex, metres(input, phantom.location) / areas.front().walking_speed};
+}
+
 void useGeodesicWhereShorter(const datafacade::BaseDataFacade &facade,
                              InternalRouteResult &route,
                              const std::vector<PhantomNodeCandidates *> &waypoints)
@@ -154,53 +193,15 @@ void useGeodesicWhereShorter(const datafacade::BaseDataFacade &facade,
     bool replaced = false;
     for (std::size_t leg = 0; leg < route.leg_endpoints.size(); ++leg)
     {
-        // where the traveller asked to be, which is what the phantoms carry
-        const auto from = route.leg_endpoints[leg].source_phantom.input_location;
-        const auto to = route.leg_endpoints[leg].target_phantom.input_location;
-        if (!from.IsValid() || !to.IsValid())
-        {
-            continue;
-        }
-        const auto answer = geodesicAcross(facade, from, to);
-        if (!answer)
-        {
-            continue;
-        }
-        const auto &area = answer->first;
-        const auto &geodesic = answer->second;
-
-        // No comparison against the routed leg: there is nothing to compare with.  The
-        // leg runs between the two *snapped* points and leaves the walks to them out of
-        // its distance, so it is not measuring the same journey -- and when both ends
-        // snap to one vertex it reports nothing at all.  The geodesic is the shortest
-        // path between the two coordinates through the area, and a route that leaves the
-        // area to come back could only beat it on ways faster than the area itself,
-        // which for a profile that meshes plazas is not a case that arises.
-        if (geodesic.length < WORTH_REPLACING_METRES)
-        {
-            continue;
-        }
-
-        // Every bend has to resolve to a node, or the geometry cannot be written down.
-        std::vector<NodeID> bends;
-        bends.reserve(geodesic.bends.size());
-        for (const auto bend : geodesic.bends)
-        {
-            const auto node = nodeAt(facade, bend);
-            if (!node)
-            {
-                break;
-            }
-            bends.push_back(*node);
-        }
-        if (bends.size() != geodesic.bends.size())
-        {
-            continue;
-        }
-
-        // The path is a straight run from the request through each bend to the other
-        // request, so the leg is that sequence and the phantoms stand at its two ends.
         auto &endpoints = route.leg_endpoints[leg];
+        const auto geodesic = findLegGeodesic(facade, endpoints);
+        if (!geodesic)
+            continue;
+
+        // A geodesic measures the journey between the inputs. The graph path starts
+        // and ends at the snapped coordinates, so its distance is incomparable.
+        const auto from = endpoints.source_phantom.input_location;
+        const auto to = endpoints.target_phantom.input_location;
         endpoints.source_phantom.location = from;
         endpoints.target_phantom.location = to;
         route.source_traversed_in_reverse[leg] = false;
@@ -208,7 +209,7 @@ void useGeodesicWhereShorter(const datafacade::BaseDataFacade &facade,
 
         const auto cost = [&](double length)
         {
-            const auto stretch = length / area.walking_speed;
+            const auto stretch = length / geodesic->walking_speed;
             return std::pair{to_alias<EdgeWeight>(std::lround(stretch * multiplier)),
                              to_alias<EdgeDuration>(std::lround(stretch * 10.))};
         };
@@ -221,14 +222,14 @@ void useGeodesicWhereShorter(const datafacade::BaseDataFacade &facade,
 
         auto &path = route.unpacked_path_segments[leg];
         path.clear();
-        path.reserve(bends.size());
+        path.reserve(geodesic->nodes.size());
         auto previous = from;
-        for (std::size_t i = 0; i < bends.size(); ++i)
+        for (std::size_t i = 0; i < geodesic->nodes.size(); ++i)
         {
-            const auto [step_weight, step_duration] = cost(metres(previous, geodesic.bends[i]));
-            path.push_back(
-                PathData{named, bends[i], step_weight, {0}, step_duration, {0}, 0, std::nullopt});
-            previous = geodesic.bends[i];
+            const auto [step_weight, step_duration] = cost(metres(previous, geodesic->bends[i]));
+            path.push_back(PathData{
+                named, geodesic->nodes[i], step_weight, {0}, step_duration, {0}, 0, std::nullopt});
+            previous = geodesic->bends[i];
         }
 
         // assembleLeg adds the target phantom's own weight on top of the path, and
@@ -263,18 +264,10 @@ void useGeodesicWhereShorter(const datafacade::BaseDataFacade &facade,
         auto &endpoints = route.leg_endpoints[leg];
         auto &path = route.unpacked_path_segments[leg];
 
-        const auto walked = [&](const PhantomNode &phantom)
+        const auto cost = [&](double seconds)
         {
-            return phantom.input_location.IsValid() && phantom.input_location != phantom.location &&
-                   !facade.GetOpenAreasAt(phantom.input_location).empty();
-        };
-        const auto cost = [&](const util::Coordinate a, const util::Coordinate b)
-        {
-            const auto areas = facade.GetOpenAreasAt(a);
-            const auto speed = areas.empty() ? DEFAULT_WALKING_SPEED : areas.front().walking_speed;
-            const auto stretch = metres(a, b) / speed;
-            return std::pair{to_alias<EdgeWeight>(std::lround(stretch * multiplier)),
-                             to_alias<EdgeDuration>(std::lround(stretch * 10.))};
+            return std::pair{to_alias<EdgeWeight>(std::lround(seconds * multiplier)),
+                             to_alias<EdgeDuration>(std::lround(seconds * 10.))};
         };
         const auto named = [](const PhantomNode &phantom)
         {
@@ -283,54 +276,46 @@ void useGeodesicWhereShorter(const datafacade::BaseDataFacade &facade,
                        : phantom.reverse_segment_id.id;
         };
 
-        if (walked(endpoints.source_phantom))
+        if (const auto walk = findEndpointWalk(facade, endpoints.source_phantom))
         {
-            if (const auto vertex = nodeAt(facade, endpoints.source_phantom.location))
-            {
-                const auto [weight, duration] = cost(endpoints.source_phantom.input_location,
-                                                     endpoints.source_phantom.location);
-                path.insert(path.begin(),
-                            PathData{named(endpoints.source_phantom),
-                                     *vertex,
-                                     weight,
-                                     {0},
-                                     duration,
-                                     {0},
-                                     0,
-                                     std::nullopt});
-                endpoints.source_phantom.location = endpoints.source_phantom.input_location;
-                report(waypoints, leg, endpoints.source_phantom.input_location);
-                replaced = true;
-            }
+            const auto [weight, duration] = cost(walk->seconds);
+            path.insert(path.begin(),
+                        PathData{named(endpoints.source_phantom),
+                                 walk->vertex,
+                                 weight,
+                                 {0},
+                                 duration,
+                                 {0},
+                                 0,
+                                 std::nullopt});
+            endpoints.source_phantom.location = endpoints.source_phantom.input_location;
+            report(waypoints, leg, endpoints.source_phantom.input_location);
+            replaced = true;
         }
 
-        if (walked(endpoints.target_phantom))
+        if (const auto walk = findEndpointWalk(facade, endpoints.target_phantom))
         {
-            if (const auto vertex = nodeAt(facade, endpoints.target_phantom.location))
-            {
-                const auto reversed = route.target_traversed_in_reverse[leg];
-                auto &target_weight = reversed ? endpoints.target_phantom.reverse_weight
-                                               : endpoints.target_phantom.forward_weight;
-                auto &target_duration = reversed ? endpoints.target_phantom.reverse_duration
-                                                 : endpoints.target_phantom.forward_duration;
-                // what the leg already charged for reaching the vertex moves onto the
-                // path, and the phantom is left holding only the walk beyond it
-                path.push_back(PathData{named(endpoints.target_phantom),
-                                        *vertex,
-                                        target_weight,
-                                        {0},
-                                        target_duration,
-                                        {0},
-                                        0,
-                                        std::nullopt});
-                const auto [weight, duration] = cost(endpoints.target_phantom.input_location,
-                                                     endpoints.target_phantom.location);
-                target_weight = weight;
-                target_duration = duration;
-                endpoints.target_phantom.location = endpoints.target_phantom.input_location;
-                report(waypoints, leg + 1, endpoints.target_phantom.input_location);
-                replaced = true;
-            }
+            const auto reversed = route.target_traversed_in_reverse[leg];
+            auto &target_weight = reversed ? endpoints.target_phantom.reverse_weight
+                                           : endpoints.target_phantom.forward_weight;
+            auto &target_duration = reversed ? endpoints.target_phantom.reverse_duration
+                                             : endpoints.target_phantom.forward_duration;
+            // Move the cost of reaching the vertex onto the path and leave the
+            // final walk on the target phantom.
+            path.push_back(PathData{named(endpoints.target_phantom),
+                                    walk->vertex,
+                                    target_weight,
+                                    {0},
+                                    target_duration,
+                                    {0},
+                                    0,
+                                    std::nullopt});
+            const auto [weight, duration] = cost(walk->seconds);
+            target_weight = weight;
+            target_duration = duration;
+            endpoints.target_phantom.location = endpoints.target_phantom.input_location;
+            report(waypoints, leg + 1, endpoints.target_phantom.input_location);
+            replaced = true;
         }
     }
 

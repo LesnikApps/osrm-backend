@@ -18,7 +18,9 @@ def docker(*args):
 def fixture():
     nodes = [(3.000, 45.000), (3.001, 45.000), (3.002, 45.000),
              (3.001, 45.001), (3.003, 45.000), (3.000, 45.0015),
-             (3.002, 45.0002), (3.020, 45.000), (3.021, 45.000)]
+             (3.002, 45.0002), (3.020, 45.000), (3.021, 45.000),
+             (3.004, 45.002), (3.012, 45.002), (3.012, 45.006), (3.004, 45.006),
+             (3.006, 45.003), (3.010, 45.003), (3.010, 45.005), (3.006, 45.005)]
     lines = ['<?xml version="1.0" encoding="UTF-8"?>',
              '<osm version="0.6" generator="dudelka-smoke">']
     lines += [f'<node id="{i}" version="1" lon="{lon}" lat="{lat}"/>'
@@ -29,8 +31,18 @@ def fixture():
         lines += ['<tag k="highway" v="footway"/>',
                   '<tag k="name" v="Test path"/>', '</way>']
     lines += ['<way id="99" version="1"><nd ref="8"/><nd ref="9"/>',
-              '<tag k="highway" v="footway"/><tag k="foot" v="no"/></way>',
-              '</osm>']
+              '<tag k="highway" v="footway"/><tag k="foot" v="no"/></way>']
+    for i, refs in enumerate([(5, 10), (10, 11, 12, 13, 10), (14, 15, 16, 17, 14)], 100):
+        lines.append(f'<way id="{i}" version="1">')
+        lines += [f'<nd ref="{ref}"/>' for ref in refs]
+        if i == 100:
+            lines += ['<tag k="highway" v="footway"/>']
+        lines.append('</way>')
+    lines += ['<relation id="200" version="1">',
+              '<member type="way" ref="101" role="outer"/>',
+              '<member type="way" ref="102" role="inner"/>',
+              '<tag k="type" v="multipolygon"/><tag k="highway" v="pedestrian"/>',
+              '</relation>', '</osm>']
     return "\n".join(lines)
 
 
@@ -59,9 +71,11 @@ def rejected(base, path, expected):
 def run_smoke(tools, runtime):
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / "tiny.osm").write_text(fixture(), encoding="utf-8")
+        (Path(tmp) / "foot_area.lua").write_text(
+            "enable_area_meshing = true\nreturn dofile('/opt/foot.lua')\n", encoding="utf-8")
         mount = str(Path(tmp).resolve()) + ":/data"
         docker("run", "--rm", "-v", mount, tools, "osrm-extract",
-               "-t", "1", "-p", "/opt/foot.lua", "/data/tiny.osm")
+               "-t", "1", "-p", "/data/foot_area.lua", "/data/tiny.osm")
         docker("run", "--rm", "-v", mount, tools, "osrm-partition",
                "--ch-only", "-t", "1", "/data/tiny.osrm")
         assert not (Path(tmp) / "tiny.osrm.partition").exists()
@@ -130,6 +144,7 @@ def run_smoke(tools, runtime):
             compact_options = dict(overview="full", geometries="polyline6", compact="true",
                                    navigation_stress="true")
             for route_points in (coords, "3.001,45;3.003,45",
+                                 "3.0027,45;3.0013,45", "3.0016,45;3.0013,45",
                                  "3.000,45;3.001,45;3.003,45",
                                  "3.000,45;3.003,45;3.000,45"):
                 compact = request(base, "route", route_points, **compact_options)
@@ -146,6 +161,18 @@ def run_smoke(tools, runtime):
                             for step in leg["steps"] for inter in step["intersections"]
                             if len(inter["bearings"]) >= 3}
                 assert compact["navigation_stress"] == len(expected), (route_points, compact, expected)
+
+            # Interior endpoints need a geodesic around the hole or an access walk
+            # to the mesh. Check the reverse direction and a mix on consecutive legs.
+            for route_points in ("3.005,45.004;3.011,45.004", "3.011,45.004;3.000,45",
+                                 "3.000,45;3.011,45.004;3.005,45.004"):
+                area_options = dict(overview="full", geometries="polyline6")
+                plain = request(base, "route", route_points, **area_options)["routes"][0]
+                compact = request(base, "route", route_points, skip_waypoints="true",
+                                  compact="true", **area_options)
+                assert compact["geometry"] == plain["geometry"], (route_points, compact, plain)
+                assert compact["leg_distances"] == [leg["distance"] for leg in plain["legs"]]
+                assert set(compact) == {"code", "geometry", "distance", "leg_distances", "leg_offsets"}
 
             for start, snap in (("3.000,45", "initial_pair"),
                                 ("3.000,45;3.001,45", "last_waypoint")):

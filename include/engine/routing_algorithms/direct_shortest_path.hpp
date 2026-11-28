@@ -4,6 +4,7 @@
 #include "engine/algorithm.hpp"
 #include "engine/datafacade.hpp"
 #include "engine/internal_route_result.hpp"
+#include "engine/packed_route_result.hpp"
 #include "engine/search_engine_data.hpp"
 
 #include "util/typedefs.hpp"
@@ -21,6 +22,11 @@ template <typename Algorithm>
 InternalRouteResult directShortestPathSearch(SearchEngineData<Algorithm> &engine_working_data,
                                              const DataFacade<Algorithm> &facade,
                                              const PhantomEndpointCandidates &endpoint_candidates);
+
+PackedRouteResult
+directPackedShortestPathSearch(SearchEngineData<ch::Algorithm> &engine_working_data,
+                               const DataFacade<ch::Algorithm> &facade,
+                               const PhantomEndpointCandidates &endpoint_candidates);
 
 } // namespace osrm::engine::routing_algorithms
 
