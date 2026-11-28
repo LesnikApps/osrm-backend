@@ -77,7 +77,11 @@ struct EngineConfig final
     int max_locations_nearest = 10;
     int max_results_nearest = -1;
     double default_radius = -1.0;
+#ifdef DUDELKA_CH_MMAP_ONLY
+    bool use_shared_memory = false;
+#else
     bool use_shared_memory = true;
+#endif
     std::filesystem::path memory_file;
     bool use_mmap = true;
     Algorithm algorithm = Algorithm::CH;

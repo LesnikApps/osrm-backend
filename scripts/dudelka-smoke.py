@@ -58,9 +58,22 @@ def run_smoke(tools, runtime):
                "-t", "1", "-p", "/opt/foot.lua", "/data/tiny.osm")
         docker("run", "--rm", "-v", mount, tools, "osrm-contract",
                "-t", "1", "/data/tiny.osrm")
+        # Deliberately invalid unused MLD/partition shards must not be opened by CH.
+        for suffix in ("cells", "partition", "mldgr", "cell_metrics"):
+            (Path(tmp) / ("tiny.osrm." + suffix)).write_bytes(b"unused")
+        # Reject unsupported startup modes even for a valid CH dataset.
+        for flags in (["--algorithm", "mld"], ["--mmap=false"],
+                      ["--shared-memory"], ["--threads", "0"]):
+            proc = subprocess.run(["docker", "run", "--rm", "-v", mount + ":ro",
+                                   runtime, "osrm-routed", "--trial",
+                                   "/data/tiny.osrm", *flags],
+                                  capture_output=True, text=True, timeout=20)
+            assert proc.returncode != 0, (flags, proc.stdout, proc.stderr)
+            assert "Dudelka runtime requires" in proc.stderr + proc.stdout or (
+                flags == ["--threads", "0"] and
+                "At least one worker thread" in proc.stderr + proc.stdout)
         cid = docker("run", "-d", "--publish", "127.0.0.1::5000",
                      "-v", mount + ":ro", runtime, "osrm-routed",
-                     "--algorithm", "ch", "--mmap", "--threads", "1",
                      "--ip", "0.0.0.0", "/data/tiny.osrm")
         try:
             base = "http://" + docker("port", cid, "5000/tcp")
@@ -77,6 +90,7 @@ def run_smoke(tools, runtime):
                     time.sleep(0.5)
             else:
                 raise RuntimeError("OSRM did not start: " + docker("logs", cid))
+            assert "Threads: 1" in docker("logs", cid)
             route = data["routes"][0]
             assert route["duration"] > 0 and route["distance"] > 0
             assert route["geometry"]["type"] == "LineString"

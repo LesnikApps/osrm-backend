@@ -43,6 +43,7 @@ void SearchEngineData<CH>::InitializeOrClearManyToManyThreadLocalStorage(unsigne
     }
 }
 
+#ifndef DUDELKA_CH_MMAP_ONLY
 // MLD
 using MLD = routing_algorithms::mld::Algorithm;
 thread_local SearchEngineData<MLD>::SearchEngineHeapPtr SearchEngineData<MLD>::forward_heap_1;
@@ -109,4 +110,5 @@ void SearchEngineData<MLD>::InitializeUnpackingCache(unsigned number_of_nodes,
     unpacking_cache_node_count = number_of_nodes;
     unpacking_cache_edge_count = number_of_edges;
 }
+#endif
 } // namespace osrm::engine

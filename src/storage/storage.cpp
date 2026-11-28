@@ -1,5 +1,7 @@
 #include "storage/storage.hpp"
 
+#include <string_view>
+
 #include "storage/compact_dataset.hpp"
 #include "storage/io.hpp"
 #include "storage/serialization.hpp"
@@ -214,6 +216,8 @@ Storage::Storage(StorageConfig config_) : config(std::move(config_)), m_native_t
     for (const auto &[suffix, entry] : {std::pair{".osrm.mldgr", "/common/turn_penalty/weight"},
                                         std::pair{".osrm.hsgr", "/ch/turn_penalty/weight"}})
     {
+        if (config.ch_only && std::string_view(suffix) == ".osrm.mldgr")
+            continue;
         const auto path = config.base_path.string() + suffix;
         if (std::filesystem::exists(path))
         {
@@ -225,6 +229,8 @@ Storage::Storage(StorageConfig config_) : config(std::move(config_)), m_native_t
         for (const auto &[suffix, entry] : {std::pair{".osrm.mldgr", "/common/turn_penalty/weight"},
                                             std::pair{".osrm.hsgr", "/ch/turn_penalty/weight"}})
         {
+            if (config.ch_only && std::string_view(suffix) == ".osrm.mldgr")
+                continue;
             const auto path = config.base_path.string() + suffix;
             if (std::filesystem::exists(path))
             {
@@ -364,6 +370,13 @@ std::vector<std::pair<bool, std::filesystem::path>> Storage::GetStaticFiles()
         {IS_REQUIRED, config.GetPath(".osrm.properties")},
         {IS_REQUIRED, config.GetPath(".osrm.timestamp")}};
 
+    if (config.ch_only)
+        std::erase_if(files, [&](const auto &file)
+        {
+            return file.second == config.GetPath(".osrm.cells") ||
+                   file.second == config.GetPath(".osrm.partition");
+        });
+
     for (const auto &file : {".osrm.edges", ".osrm.names", ".osrm.icd", ".osrm.tls", ".osrm.tld"})
     {
         if (config.IsRequiredConfiguredInput(file))
@@ -396,6 +409,13 @@ std::vector<std::pair<bool, std::filesystem::path>> Storage::GetUpdatableFiles()
         {IS_REQUIRED, config.GetPath(".osrm.geometry")},
         {IS_REQUIRED, config.GetPath(".osrm.turn_weight_penalties")},
         {IS_REQUIRED, config.GetPath(".osrm.turn_duration_penalties")}};
+
+    if (config.ch_only)
+        std::erase_if(files, [&](const auto &file)
+        {
+            return file.second == config.GetPath(".osrm.mldgr") ||
+                   file.second == config.GetPath(".osrm.cell_metrics");
+        });
 
     for (const auto &file : files)
     {
@@ -541,6 +561,8 @@ void Storage::PopulateUpdatableData(const SharedDataIndex &index)
     for (const auto &[suffix, entry] : {std::pair{".osrm.hsgr", "/ch/connectivity_checksum"},
                                         std::pair{".osrm.mldgr", "/mld/connectivity_checksum"}})
     {
+        if (config.ch_only && std::string_view(suffix) == ".osrm.mldgr")
+            continue;
         const auto path = config.GetPath(suffix);
         if (!std::filesystem::exists(path))
             continue;

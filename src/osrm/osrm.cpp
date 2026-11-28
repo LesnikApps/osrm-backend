@@ -20,7 +20,16 @@ namespace osrm
 OSRM::OSRM(engine::EngineConfig &config)
 {
     using CH = engine::routing_algorithms::ch::Algorithm;
+#ifdef DUDELKA_CH_MMAP_ONLY
+    if (config.algorithm != EngineConfig::Algorithm::CH)
+        throw util::exception("Dudelka runtime supports only CH");
+    if (config.use_shared_memory || !config.use_mmap || !config.memory_file.empty() ||
+        !config.dataset_name.empty())
+        throw util::exception("Dudelka runtime requires direct mmap");
+    config.storage_config.ch_only = true;
+#else
     using MLD = engine::routing_algorithms::mld::Algorithm;
+#endif
 
     if (!config.use_shared_memory)
         (void)storage::isCompactDataset(config.storage_config.base_path);
@@ -35,6 +44,11 @@ OSRM::OSRM(engine::EngineConfig &config)
                               boost::algorithm::join(missingFiles, ", "));
     }
 
+#ifdef DUDELKA_CH_MMAP_ONLY
+    if (!std::filesystem::is_regular_file(config.storage_config.GetPath(".osrm.hsgr")))
+        throw util::exception("Required CH graph is missing; run osrm-contract");
+    engine_ = std::make_unique<engine::Engine<CH>>(config);
+#else
     // Now, check that the algorithm requested can be used with the data
     // that's available.
     switch (config.algorithm)
@@ -48,6 +62,7 @@ OSRM::OSRM(engine::EngineConfig &config)
     default:
         throw util::exception("Algorithm not implemented!");
     }
+#endif
 }
 OSRM::~OSRM() = default;
 OSRM::OSRM(OSRM &&) noexcept = default;

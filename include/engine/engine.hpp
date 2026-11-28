@@ -18,6 +18,7 @@
 #include "util/json_container.hpp"
 
 #include <memory>
+#include <type_traits>
 
 namespace osrm::engine
 {
@@ -44,6 +45,10 @@ class Engine final : public EngineInterface
               config.max_results_nearest, config.max_locations_nearest, config.default_radius), //
           trip_plugin(config.max_locations_trip, config.default_radius)
     {
+#ifdef DUDELKA_CH_MMAP_ONLY
+        static_assert(std::is_same_v<Algorithm, routing_algorithms::ch::Algorithm>);
+        facade_provider = std::make_unique<ExternalProvider<Algorithm>>(config.storage_config);
+#else
         if (config.use_shared_memory)
         {
             util::Log(logDEBUG) << "Using shared memory with name \"" << config.dataset_name
@@ -67,6 +72,7 @@ class Engine final : public EngineInterface
                                 << routing_algorithms::name<Algorithm>();
             facade_provider = std::make_unique<ImmutableProvider<Algorithm>>(config.storage_config);
         }
+#endif
     }
 
     Engine(Engine &&) noexcept = delete;

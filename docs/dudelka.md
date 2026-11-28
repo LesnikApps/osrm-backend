@@ -37,8 +37,20 @@ serialization audit; this phase does not change the serialized graph contract.
 
 Keep Route, Nearest, Table, Trip, JSON, geometry, hints, distance annotations,
 R-tree, access rules, Lua preprocessing and intersection bearings (the Rust
-navigation-stress implementation reads step intersections). Next audit and exclude MLD runtime searches, shared/process-memory
-providers and FlatBuffers. Do not delete partitioner, guidance or storage code
+navigation-stress implementation reads step intersections).
+
+The Debian production build now enables `DUDELKA_CH_MMAP_ONLY`: no MLD search
+implementations or process/shared-memory allocators are compiled into ENGINE,
+only CH is instantiated, and the router defaults to one worker and direct mmap.
+Explicit MLD, non-mmap and shared-memory startup modes are rejected.
+CH query storage ignores cells, partition, mldgr and cell_metrics files even
+if present, including the native-turn-format probe. The partitioner remains
+available for CH preprocessing/locality. No graph format changes.
+
+This is an intermediate build split: a separate native developer build with
+`DUDELKA_CH_MMAP_ONLY=OFF` retains the remaining upstream MLD and storage
+regression tests while the shared preprocessing dependencies are audited.
+Next remove those now-unused code paths from the source tree, and audit FlatBuffers. Do not delete partitioner, guidance or storage code
 merely because a related endpoint is unused. The new master compact data path
 and common storage types require a fresh dependency audit. No claim of RAM
 savings from removing packaging and wrappers.

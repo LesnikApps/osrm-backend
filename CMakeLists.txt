@@ -33,6 +33,7 @@ option(ENABLE_DEBUG_LOGGING "Use debug logging in release mode" OFF)
 option(ENABLE_FUZZING "Fuzz testing using LLVM's libFuzzer" OFF)
 option(ENABLE_LTO "Use Link Time Optimisation" ON)
 option(ENABLE_SANITIZER "Use memory sanitizer for Debug build" OFF)
+option(DUDELKA_CH_MMAP_ONLY "Compile the production router with CH and file-backed mmap only" OFF)
 
 if(BUILD_AS_SUBPROJECT)
   set(OSRM_BUILD_AUXILIARY_TARGETS_DEFAULT OFF)
@@ -42,6 +43,13 @@ endif()
 
 option(OSRM_BUILD_TESTING "Build OSRM test targets" ${OSRM_BUILD_AUXILIARY_TARGETS_DEFAULT})
 option(OSRM_BUILD_BENCHMARKS "Build OSRM benchmark targets" ${OSRM_BUILD_AUXILIARY_TARGETS_DEFAULT})
+
+if(DUDELKA_CH_MMAP_ONLY)
+  if(OSRM_BUILD_TESTING OR OSRM_BUILD_BENCHMARKS)
+    message(FATAL_ERROR "The full upstream regression/benchmark targets require a separate build with DUDELKA_CH_MMAP_ONLY=OFF")
+  endif()
+  add_compile_definitions(DUDELKA_CH_MMAP_ONLY)
+endif()
 
 # Dependencies are provided by vcpkg in manifest mode (see vcpkg.json).
 # The vcpkg toolchain file is wired up via CMakePresets.json or by passing
@@ -185,6 +193,10 @@ file(GLOB UpdaterGlob src/updater/*.cpp)
 file(GLOB StorageGlob src/storage/*.cpp)
 file(GLOB ServerGlob src/server/*.cpp src/server/**/*.cpp)
 file(GLOB EngineGlob src/engine/*.cpp src/engine/**/*.cpp)
+if(DUDELKA_CH_MMAP_ONLY)
+  list(FILTER EngineGlob EXCLUDE REGEX "/routing_algorithms/(many_to_many_mld|routing_base_mld)[.]cpp$")
+  list(FILTER EngineGlob EXCLUDE REGEX "/datafacade/(process_memory_allocator|shared_memory_allocator)[.]cpp$")
+endif()
 
 add_library(UTIL OBJECT ${UtilGlob})
 # For historical reason the guidance and extract code are separate.
