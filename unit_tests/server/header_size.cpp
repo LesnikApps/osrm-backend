@@ -72,7 +72,7 @@ BOOST_AUTO_TEST_CASE(minimum_header_size)
     config.max_locations_trip = 0;
     config.max_locations_viaroute = 0;
     config.max_locations_distance_table = 0;
-    config.max_locations_map_matching = 0;
+    config.max_locations_nearest = 0;
 
     unsigned result = deriveMaxHeaderSize(config);
     BOOST_CHECK_EQUAL(result, 8 * 1024);
@@ -80,7 +80,7 @@ BOOST_AUTO_TEST_CASE(minimum_header_size)
 
 BOOST_AUTO_TEST_CASE(negative_values_treated_as_zero)
 {
-    // Test with default EngineConfig values (all -1 for default)
+    // Test with default EngineConfig values (unlimited except the small Nearest default)
     EngineConfig config;
 
     unsigned result = deriveMaxHeaderSize(config);
@@ -95,7 +95,7 @@ BOOST_AUTO_TEST_CASE(calculation_formula_verification)
         config.max_locations_trip = num_coords;
         config.max_locations_viaroute = num_coords;
         config.max_locations_distance_table = num_coords;
-        config.max_locations_map_matching = num_coords;
+        config.max_locations_nearest = num_coords;
 
         unsigned calculated_size = deriveMaxHeaderSize(config);
         std::string worst_case_request = generateWorstCaseRequest(num_coords);
@@ -116,7 +116,7 @@ BOOST_AUTO_TEST_CASE(minimum_body_size)
     zeroed.max_locations_trip = 0;
     zeroed.max_locations_viaroute = 0;
     zeroed.max_locations_distance_table = 0;
-    zeroed.max_locations_map_matching = 0;
+    zeroed.max_locations_nearest = 0;
     BOOST_CHECK_EQUAL(deriveMaxBodySize(zeroed), 1024u * 1024u);
 
     EngineConfig defaulted;
@@ -130,7 +130,7 @@ BOOST_AUTO_TEST_CASE(body_size_grows_with_the_coordinate_limit)
     config.max_locations_trip = 0;
     config.max_locations_viaroute = 0;
     config.max_locations_distance_table = 0;
-    config.max_locations_map_matching = 100000;
+    config.max_locations_nearest = 100000;
 
     const auto size = deriveMaxBodySize(config);
     BOOST_CHECK_GT(size, 1024u * 1024u);

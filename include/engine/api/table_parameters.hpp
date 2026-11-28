@@ -50,7 +50,7 @@ namespace osrm::engine::api
  *                  destinations means use all coordinates as destinations
  *
  * \see OSRM, Coordinate, Hint, Bearing, RouteParame, RouteParameters, TableParameters,
- *      NearestParameters, TripParameters, MatchParameters and TileParameters
+ *      NearestParameters and TripParameters
  */
 struct TableParameters : public BaseParameters
 {

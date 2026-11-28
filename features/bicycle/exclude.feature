@@ -26,10 +26,6 @@ Feature: Bicycle - Exclude flags
             | from | to | route          |
             | a    | f  | ab,bc,cf,cf    |
 
-        When I match I should get
-            | trace | matchings | duration |
-            | abcf  | abcf      | 109      |
-
         When I request a travel time matrix I should get
             |   | a   | f   |
             | a | 0   | 109 |
@@ -42,10 +38,6 @@ Feature: Bicycle - Exclude flags
         When I route I should get
             | from | to | route             |
             | a    | f  | ab,bd,de,ec,cf,cf |
-
-        When I match I should get
-            | trace | matchings | duration |
-            | abcf  | abcf      | 301      |
 
         When I request a travel time matrix I should get
             |   | a          | f        |

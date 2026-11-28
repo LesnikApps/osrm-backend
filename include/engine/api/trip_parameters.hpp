@@ -39,7 +39,7 @@ namespace osrm::engine::api
  * Parameters specific to the OSRM Trip service.
  *
  * \see OSRM, Coordinate, Hint, Bearing, RouteParame, RouteParameters, TableParameters,
- *      NearestParameters, TripParameters, MatchParameters and TileParameters
+ *      NearestParameters and TripParameters
  */
 struct TripParameters : public RouteParameters
 {

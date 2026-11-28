@@ -44,7 +44,7 @@ inline unsigned deriveMaxHeaderSize(const engine::EngineConfig &config)
     max_coordinates = std::max(max_coordinates, config.max_locations_trip);
     max_coordinates = std::max(max_coordinates, config.max_locations_viaroute);
     max_coordinates = std::max(max_coordinates, config.max_locations_distance_table);
-    max_coordinates = std::max(max_coordinates, config.max_locations_map_matching);
+    max_coordinates = std::max(max_coordinates, config.max_locations_nearest);
 
     // We estimate the maximum GET line length in bytes:
     // coordinates          | (2-3 (major) + 1 (dot) + 6 (decimals)) * 2 + 1 semi-colon = 21 chars
@@ -67,7 +67,7 @@ inline std::size_t deriveMaxBodySize(const engine::EngineConfig &config)
     max_coordinates = std::max(max_coordinates, config.max_locations_trip);
     max_coordinates = std::max(max_coordinates, config.max_locations_viaroute);
     max_coordinates = std::max(max_coordinates, config.max_locations_distance_table);
-    max_coordinates = std::max(max_coordinates, config.max_locations_map_matching);
+    max_coordinates = std::max(max_coordinates, config.max_locations_nearest);
 
     if (max_coordinates <= 0)
     {
