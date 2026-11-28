@@ -6,13 +6,14 @@
 #include "contractor/contracted_metric.hpp"
 #include "contractor/query_graph.hpp"
 
-
 #include "extractor/area_routing_data.hpp"
 #include "extractor/class_data.hpp"
 #include "extractor/compressed_edge_container.hpp"
 #include "extractor/edge_based_edge.hpp"
 #include "extractor/edge_based_node.hpp"
 #include "extractor/edge_based_node_segment.hpp"
+
+#include "extractor/intersection_bearings_container.hpp"
 #include "extractor/maneuver_override.hpp"
 #include "extractor/packed_osm_ids.hpp"
 #include "extractor/query_node.hpp"
@@ -22,7 +23,6 @@
 #include "guidance/turn_bearing.hpp"
 #include "guidance/turn_data_container.hpp"
 #include "guidance/turn_instruction.hpp"
-
 
 #include "util/coordinate.hpp"
 #include "util/packed_vector.hpp"
