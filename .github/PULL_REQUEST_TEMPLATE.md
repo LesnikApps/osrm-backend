@@ -2,7 +2,7 @@
 
 What issue is this PR targeting? If there is no issue that addresses the problem, please open a corresponding issue and link it here.
 
-Please read our [documentation](https://github.com/Project-OSRM/osrm-backend/blob/master/docs/releasing.md) on release and version management.
+Read [the fork scope](../docs/dudelka.md).
 If your PR is still work in progress please attach the relevant label.
 
 Was this change primarily generated using an AI tool?

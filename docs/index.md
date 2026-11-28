@@ -10,12 +10,6 @@ hero:
       text: HTTP API
       link: /http
     - theme: alt
-      text: Node.js API
-      link: /nodejs/api
-    - theme: alt
-      text: Python API
-      link: /python/api
-    - theme: alt
       text: View on GitHub
       link: https://github.com/Project-OSRM/osrm-backend
     - theme: alt
@@ -45,11 +39,9 @@ features:
 
 ## Getting Started
 
-OSRM provides powerful routing services through both HTTP and Node.js APIs:
+OSRM provides powerful routing services through the HTTP API:
 
 - **[HTTP API](./http.md)** - RESTful API for routing services
-- **[Node.js API](./nodejs/api.md)** - Native Node.js bindings for embedded use
-- **[Python API](./python/api.md)** - Python bindings via nanobind ([Development Guide](./python/development.md))
 
 ## Documentation
 

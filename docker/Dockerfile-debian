@@ -90,9 +90,12 @@ RUN --mount=type=cache,target=/root/.ccache \
         -DCMAKE_BUILD_TYPE=${BUILD_TYPE} \
         -DENABLE_ASSERTIONS=${ENABLE_ASSERTIONS} \
         -DENABLE_LTO=On \
+        -DBUILD_SHARED_LIBS=OFF \
+        -DOSRM_BUILD_TESTING=OFF \
+        -DOSRM_BUILD_BENCHMARKS=OFF \
         -DCMAKE_C_COMPILER_LAUNCHER=ccache \
         -DCMAKE_CXX_COMPILER_LAUNCHER=ccache && \
-    ninja -j${NPROC} install && \
+    cmake --build . --parallel "${NPROC}" --target osrm-extract osrm-contract osrm-partition osrm-routed && \
     ccache -s && \
     # Copy the TBB shared lib out of vcpkg so the runstage image can load it
     # without bringing in the whole vcpkg tree. Boost, expat, bzip2, lua, etc.
@@ -101,34 +104,32 @@ RUN --mount=type=cache,target=/root/.ccache \
     # build/vcpkg_installed/<triplet>/, not $VCPKG_ROOT/installed/.
     mkdir -p /opt/vcpkg-runtime-libs && \
     find vcpkg_installed -name 'libtbb*.so*' -exec cp -a {} /opt/vcpkg-runtime-libs/ \; && \
-    cd ../profiles && \
-    cp -r * /opt && \
-    strip /usr/local/bin/* && \
+    mkdir -p /opt/bin /opt/licenses && \
+    cp osrm-extract osrm-contract osrm-partition osrm-routed /opt/bin/ && \
+    strip /opt/bin/* && \
+    cp ../LICENSE.TXT /opt/licenses/OSRM-LICENSE.TXT && \
+    find vcpkg_installed -path '*/share/*/copyright' -type f -exec sh -c 'for file do name=$(basename "$(dirname "$file")"); cp "$file" "/opt/licenses/$name"; done' sh {} + && \
+    cp -r ../profiles/foot.lua ../profiles/lib /opt/ && \
     rm -rf /src
 
 
-# Multistage build to reduce image size - https://docs.docker.com/build/building/multi-stage/#use-multi-stage-builds
-# Only the content below ends up in the image, this helps remove /src and vcpkg from the image.
-FROM debian:trixie-slim AS runstage
-
-COPY --from=builder /usr/local /usr/local
-COPY --from=builder /opt /opt
+# Minimal Debian base used by the production router and the offline tools.
+FROM debian:trixie-slim AS runtime-base
 COPY --from=builder /opt/vcpkg-runtime-libs/ /usr/local/lib/
-
+COPY --from=builder /opt/licenses/ /usr/share/doc/dudelka-osrm/
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends --no-install-suggests \
-        libgcc-s1 \
-        libstdc++6 && \
-    rm -rf /var/lib/apt/lists/* && \
-# Add /usr/local/lib to ldconfig so TBB (and any other shared vcpkg libs) load
-    ldconfig /usr/local/lib
+    apt-get install -y --no-install-recommends --no-install-suggests libgcc-s1 libstdc++6 && \
+    rm -rf /var/lib/apt/lists/* && ldconfig /usr/local/lib
+WORKDIR /data
 
-RUN /usr/local/bin/osrm-extract --help && \
-    /usr/local/bin/osrm-routed --help && \
-    /usr/local/bin/osrm-contract --help && \
-    /usr/local/bin/osrm-partition --help && \
-    /usr/local/bin/osrm-customize --help
-
-WORKDIR /opt
-
+FROM runtime-base AS runtime
+COPY --from=builder /opt/bin/osrm-routed /usr/local/bin/osrm-routed
+RUN osrm-routed --help
 EXPOSE 5000
+
+FROM runtime AS tools
+COPY --from=builder /opt/bin/osrm-extract /opt/bin/osrm-contract /opt/bin/osrm-partition /usr/local/bin/
+COPY --from=builder /opt/foot.lua /opt/foot.lua
+COPY --from=builder /opt/lib/ /opt/lib/
+RUN osrm-extract --help && osrm-contract --help && osrm-partition --help
+WORKDIR /opt

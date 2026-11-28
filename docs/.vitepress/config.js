@@ -14,11 +14,7 @@ export default defineConfig({
     nav: [
       { text: 'Home', link: '/' },
       { text: 'HTTP API', link: '/http' },
-      { text: 'Node.js API', link: '/nodejs/api' },
-      { text: 'Python', items: [
-        { text: 'API', link: '/python/api' },
-        { text: 'Development', link: '/python/development' }
-      ]}
+      { text: 'Dudelka', link: '/dudelka' }
     ],
 
     sidebar: [
@@ -28,17 +24,13 @@ export default defineConfig({
           { text: 'Tool options', link: '/tools'},
           { text: 'Developing', link: '/developing' },
           { text: 'Testing', link: '/testing' },
-          { text: 'Releasing', link: '/releasing' },
-          { text: 'Python Development', link: '/python/development' }
         ]
       },
       {
         text: 'API Documentation',
         items: [
           { text: 'HTTP API', link: '/http' },
-          { text: 'Node.js API', link: '/nodejs/api' },
           { text: 'libosrm C++ API', link: '/libosrm' },
-          { text: 'Python API', link: '/python/api' },
         ]
       },
       {
@@ -71,7 +63,7 @@ export default defineConfig({
     },
 
     editLink: {
-      pattern: 'https://github.com/Project-OSRM/osrm-backend/edit/master/docs/:path'
+      pattern: 'https://github.com/LesnikApps/osrm-backend/edit/master/docs/:path'
     }
   },
 

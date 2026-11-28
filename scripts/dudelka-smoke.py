@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Verify Dudelka's HTTP contract and the tools/runtime image split."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import time
+from urllib.parse import urlencode
+from urllib.request import urlopen
+
+
+def docker(*args):
+    return subprocess.check_output(["docker", *args], text=True).strip()
+
+
+def fixture():
+    nodes = [(3.000, 45.000), (3.001, 45.000), (3.002, 45.000),
+             (3.001, 45.001), (3.003, 45.000)]
+    lines = ['<?xml version="1.0" encoding="UTF-8"?>',
+             '<osm version="0.6" generator="dudelka-smoke">']
+    lines += [f'<node id="{i}" version="1" lon="{lon}" lat="{lat}"/>'
+              for i, (lon, lat) in enumerate(nodes, 1)]
+    for i, refs in enumerate([(1, 2, 3, 5), (2, 4)], 10):
+        lines.append(f'<way id="{i}" version="1">')
+        lines += [f'<nd ref="{ref}"/>' for ref in refs]
+        lines += ['<tag k="highway" v="footway"/>',
+                  '<tag k="name" v="Test path"/>', '</way>']
+    lines.append('</osm>')
+    return "\n".join(lines)
+
+
+def request(base, service, points, **options):
+    url = f"{base}/{service}/v1/foot/{points}"
+    if options:
+        url += "?" + urlencode(options, safe=";")
+    with urlopen(url, timeout=5) as response:
+        data = json.load(response)
+    assert data["code"] == "Ok", (url, data)
+    return data
+
+
+def run_smoke(tools, runtime):
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "tiny.osm").write_text(fixture(), encoding="utf-8")
+        mount = str(Path(tmp).resolve()) + ":/data"
+        docker("run", "--rm", "-v", mount, tools, "osrm-extract",
+               "-t", "1", "-p", "/opt/foot.lua", "/data/tiny.osm")
+        docker("run", "--rm", "-v", mount, tools, "osrm-contract",
+               "-t", "1", "/data/tiny.osrm")
+        cid = docker("run", "-d", "--publish", "127.0.0.1::5000",
+                     "-v", mount + ":ro", runtime, "osrm-routed",
+                     "--algorithm", "ch", "--mmap", "--threads", "1",
+                     "--ip", "0.0.0.0", "/data/tiny.osrm")
+        try:
+            base = "http://" + docker("port", cid, "5000/tcp")
+            coords = "3.000,45.000;3.003,45.000"
+            options = dict(overview="full", geometries="geojson", steps="true",
+                           annotations="distance", alternatives="false")
+            for _ in range(60):
+                try:
+                    data = request(base, "route", coords, **options)
+                    break
+                except OSError:
+                    if docker("inspect", "-f", "{{.State.Running}}", cid) != "true":
+                        raise RuntimeError(docker("logs", cid))
+                    time.sleep(0.5)
+            else:
+                raise RuntimeError("OSRM did not start: " + docker("logs", cid))
+            route = data["routes"][0]
+            assert route["duration"] > 0 and route["distance"] > 0
+            assert route["geometry"]["type"] == "LineString"
+            assert len(route["geometry"]["coordinates"]) >= 2
+            assert route["legs"][0]["annotation"]["distance"]
+            assert any(len(inter["bearings"]) >= 3 for leg in route["legs"]
+                       for step in leg["steps"] for inter in step["intersections"])
+            hints = ";".join(w["hint"] for w in data["waypoints"])
+            hinted = request(base, "route", coords, hints=hints, **options)
+            assert hinted["routes"][0]["weight"] == route["weight"]
+            nearest = request(base, "nearest", "3.001,45.000",
+                              number=5, radiuses=40)
+            assert nearest["waypoints"][0]["hint"]
+            table = request(base, "table", coords, sources=0, destinations=1,
+                            annotations="duration", skip_waypoints="true")
+            assert table["durations"][0][0] > 0
+            trip = request(base, "trip", "3.000,45.000;3.001,45.001;3.003,45.000",
+                           roundtrip="false", source="first", destination="last",
+                           geometries="polyline", steps="false")
+            assert [w["waypoint_index"] for w in trip["waypoints"]] == [0, 1, 2]
+            probe = request(base, "route", coords, overview="false", steps="false",
+                            alternatives="false")
+            assert probe["routes"][0]["duration"] == route["duration"]
+        finally:
+            docker("rm", "-f", cid)
+        subprocess.run(["docker", "run", "--rm", "--entrypoint", "sh", runtime,
+                        "-ec", "command -v osrm-routed; "
+                        "for bin in osrm-extract osrm-contract osrm-partition "
+                        "osrm-customize osrm-datastore; do "
+                        "if command -v \"$bin\"; then exit 1; fi; done"], check=True)
+        subprocess.run(["docker", "run", "--rm", "--entrypoint", "sh", tools,
+                        "-ec", "for bin in osrm-extract osrm-contract osrm-partition "
+                        "osrm-routed; do command -v \"$bin\"; done; "
+                        "test -f /opt/foot.lua; test -d /opt/lib; "
+                        "test ! -e /opt/car.lua; test ! -e /opt/bicycle.lua; "
+                        "for bin in osrm-customize osrm-datastore; do "
+                        "if command -v \"$bin\"; then exit 1; fi; done"], check=True)
+        print("Dudelka CH HTTP and image smoke test passed")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--tools", default="dudelka-osrm:tools")
+    parser.add_argument("--runtime", default="dudelka-osrm:runtime")
+    args = parser.parse_args()
+    run_smoke(args.tools, args.runtime)
