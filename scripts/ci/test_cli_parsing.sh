@@ -32,10 +32,8 @@ fi
 
 EXTRACT="$BINARIES_FOLDER/osrm-extract"
 CONTRACT="$BINARIES_FOLDER/osrm-contract"
-CUSTOMIZE="$BINARIES_FOLDER/osrm-customize"
 PARTITION="$BINARIES_FOLDER/osrm-partition"
 ROUTED="$BINARIES_FOLDER/osrm-routed"
-DATASTORE="$BINARIES_FOLDER/osrm-datastore"
 
 for bin in "$EXTRACT" "$CONTRACT" "$CUSTOMIZE" "$PARTITION" "$ROUTED" "$DATASTORE"; do
     if [ ! -x "$bin" ]; then
@@ -115,24 +113,20 @@ assert_output_not_matches() {
 
 NONEXISTENT=/nonexistent.osrm
 
-# --- help / version, all six tools -----------------------------------------
+# --- help / version, all four tools -----------------------------------------
 
 assert_exit_zero "extract/--help"      "$EXTRACT"   --help
 assert_exit_zero "extract/--version"   "$EXTRACT"   --version
 assert_exit_zero "contract/--help"     "$CONTRACT"  --help
 assert_exit_zero "contract/--version"  "$CONTRACT"  --version
-assert_exit_zero "customize/--help"    "$CUSTOMIZE" --help
-assert_exit_zero "customize/--version" "$CUSTOMIZE" --version
 assert_exit_zero "partition/--help"    "$PARTITION" --help
 assert_exit_zero "partition/--version" "$PARTITION" --version
 assert_exit_zero "routed/--help"       "$ROUTED"    --help
 assert_exit_zero "routed/--version"    "$ROUTED"    --version
-assert_exit_zero "datastore/--help"    "$DATASTORE" --help
-assert_exit_zero "datastore/--version" "$DATASTORE" --version
 
 # --list-inputs is a parse-only path; extract has no required input files
 # beyond the OSM input itself, so output is empty — just check exit 0.
-# (contract/customize have updater_config files; tested implicitly via the
+# (contract has updater_config files; tested implicitly via the
 # end-to-end pipeline in `make -C test/data benchmark`.)
 assert_exit_zero "extract/--list-inputs" "$EXTRACT" --list-inputs
 
@@ -144,8 +138,8 @@ assert_output_matches "routed/default-algorithm-parses-to-engine-init" \
     "Required files are missing" "$ROUTED" "$NONEXISTENT"
 
 # Case-insensitive lowercase alias must parse.
-assert_output_matches "routed/--algorithm mld parses (case-insensitive)" \
-    "Required files are missing" "$ROUTED" --algorithm mld "$NONEXISTENT"
+assert_output_matches "routed/--algorithm mld rejected" \
+    "Dudelka runtime requires CH and direct mmap" "$ROUTED" --algorithm mld "$NONEXISTENT"
 
 # Mixed case must parse.
 assert_output_matches "routed/--algorithm Ch parses (mixed-case)" \
@@ -250,8 +244,6 @@ assert_exit_nonzero "routed rejects the former cell sharing flag" \
     "$ROUTED" --experimental-share-cell-metrics --version
 
 # --- dataset preparation ---------------------------------------------------
-assert_output_matches "customize/turn identities are required" '^required .osrm.edges$' "$CUSTOMIZE" --list-inputs
-assert_output_not_matches "customize/no export mode" 'compact-output' "$CUSTOMIZE" --help
 
 echo "----------------------------------------"
 echo "$PASS passed, $FAIL failed"

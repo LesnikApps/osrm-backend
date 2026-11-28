@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.18)
 project(OSRMInstalledHeaders LANGUAGES CXX)
 
-add_library(installed-preprocessing-consumer OBJECT customization.cpp)
+add_library(installed-preprocessing-consumer OBJECT contractor.cpp)
 target_compile_features(installed-preprocessing-consumer PRIVATE cxx_std_20)
 target_include_directories(installed-preprocessing-consumer PRIVATE
     "${OSRM_INSTALL_PREFIX}/include"

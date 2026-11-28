@@ -50,6 +50,7 @@ GetRequiredFiles(const std::vector<storage::FeatureDataset> &disabled_feature_da
         ".osrm.edges",
         ".osrm.fileIndex",
         ".osrm.geometry",
+        ".osrm.hsgr",
         ".osrm.icd",
         ".osrm.maneuver_overrides",
         ".osrm.names",
@@ -84,7 +85,6 @@ GetRequiredFiles(const std::vector<storage::FeatureDataset> &disabled_feature_da
     }
 
     return std::vector<std::filesystem::path>(required.begin(), required.end());
-    ;
 }
 
 /**
@@ -94,10 +94,6 @@ GetRequiredFiles(const std::vector<storage::FeatureDataset> &disabled_feature_da
  */
 struct StorageConfig final : IOConfig
 {
-    // Query-side filter only; does not alter any serialized file or preprocessing output.
-    bool ch_only = false;
-
-
     StorageConfig(const std::filesystem::path &base,
                   const std::vector<storage::FeatureDataset> &disabled_feature_datasets_ = {})
         : StorageConfig(disabled_feature_datasets_)
@@ -105,12 +101,7 @@ struct StorageConfig final : IOConfig
 
     StorageConfig(const std::vector<storage::FeatureDataset> &disabled_feature_datasets_ = {})
         : IOConfig(GetRequiredFiles(disabled_feature_datasets_),
-                   {".osrm.hsgr",
-                    ".osrm.cells",
-                    ".osrm.cell_metrics",
-                    ".osrm.mldgr",
-                    ".osrm.partition",
-                    ".osrm.openareas",
+                   {".osrm.openareas",
                     ".osrm.openareas.ramIndex",
                     ".osrm.openareas.fileIndex"},
                    {})

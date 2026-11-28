@@ -6,7 +6,6 @@
 #include "contractor/contracted_metric.hpp"
 #include "contractor/query_graph.hpp"
 
-#include "customizer/edge_based_graph.hpp"
 
 #include "extractor/area_routing_data.hpp"
 #include "extractor/class_data.hpp"
@@ -24,9 +23,6 @@
 #include "guidance/turn_data_container.hpp"
 #include "guidance/turn_instruction.hpp"
 
-#include "partitioner/cell_storage.hpp"
-#include "partitioner/edge_based_graph_reader.hpp"
-#include "partitioner/multi_level_partition.hpp"
 
 #include "util/coordinate.hpp"
 #include "util/packed_vector.hpp"
@@ -312,107 +308,8 @@ inline auto make_contracted_metric_view(const SharedDataIndex &index, const std:
     return contractor::ContractedMetricView{{node_list, edge_list}, std::move(edge_filter)};
 }
 
-inline auto make_partition_view(const SharedDataIndex &index, const std::string &name)
-{
-    auto level_data_ptr =
-        index.template GetBlockPtr<partitioner::MultiLevelPartitionView::LevelData>(name +
-                                                                                    "/level_data");
-    if (index.HasBlock(name + "/partition_blocks/headers"))
-        return partitioner::MultiLevelPartitionView{
-            level_data_ptr,
-            make_vector_view<CellID>(index, name + "/cell_to_children"),
-            make_vector_view<util::BlockDeltaHeader>(index, name + "/partition_blocks/headers"),
-            make_vector_view<std::uint64_t>(index, name + "/partition_blocks/words"),
-            index.GetBlockPtr<std::uint64_t>(name + "/partition_blocks/count")};
-    auto partition = make_vector_view<PartitionID>(index, name + "/partition");
-    auto cell_to_children = make_vector_view<CellID>(index, name + "/cell_to_children");
-
-    return partitioner::MultiLevelPartitionView{level_data_ptr, partition, cell_to_children};
-}
-
 inline auto make_timestamp_view(const SharedDataIndex &index, const std::string &name)
 { return std::string_view(index.GetBlockPtr<char>(name), index.GetBlockEntries(name)); }
-
-inline auto make_cell_storage_view(const SharedDataIndex &index, const std::string &name)
-{
-    auto source_boundary = make_vector_view<NodeID>(index, name + "/source_boundary");
-    auto destination_boundary = make_vector_view<NodeID>(index, name + "/destination_boundary");
-    auto cells = make_vector_view<partitioner::CellStorageView::CellData>(index, name + "/cells");
-    auto level_offsets = make_vector_view<std::uint64_t>(index, name + "/level_to_cell_offset");
-
-    return partitioner::CellStorageView{
-        source_boundary, destination_boundary, cells, level_offsets};
-}
-
-inline auto make_filtered_cell_metric_view(const SharedDataIndex &index,
-                                           const std::string &name,
-                                           const std::size_t exclude_index)
-{
-    customizer::CellMetricView cell_metric;
-
-    auto prefix = name + "/exclude/" + std::to_string(exclude_index);
-    if (index.HasBlock(prefix + "/cell_value_offsets"))
-    {
-        auto weights = make_vector_view<EdgeWeight>(index, name + "/shared/weights");
-        auto durations = make_vector_view<EdgeDuration>(index, name + "/shared/durations");
-        auto distances = make_vector_view<EdgeDistance>(index, name + "/shared/distances");
-        auto offsets = make_vector_view<std::uint64_t>(index, prefix + "/cell_value_offsets");
-        return customizer::CellMetricView{weights, durations, distances, offsets};
-    }
-    auto weights_block_id = prefix + "/weights";
-    auto durations_block_id = prefix + "/durations";
-    auto distances_block_id = prefix + "/distances";
-
-    auto weights = make_vector_view<EdgeWeight>(index, weights_block_id);
-    auto durations = make_vector_view<EdgeDuration>(index, durations_block_id);
-    auto distances = make_vector_view<EdgeDistance>(index, distances_block_id);
-
-    return customizer::CellMetricView{weights, durations, distances, {}};
-}
-
-inline auto make_multi_level_graph_view(const SharedDataIndex &index, const std::string &name)
-{
-    util::vector_view<customizer::MultiLevelEdgeBasedGraphView::NodeArrayEntry> node_list;
-    const bool block_nodes = index.HasBlock(name + "/node_blocks/headers");
-    if (!block_nodes)
-        node_list = make_vector_view<customizer::MultiLevelEdgeBasedGraphView::NodeArrayEntry>(
-            index, name + "/node_array");
-    util::vector_view<customizer::MultiLevelEdgeBasedGraphView::EdgeArrayEntry> edge_list;
-    const auto packed_name = name + "/edge_array6";
-    const bool packed = index.HasBlock(packed_name);
-    if (!packed)
-        edge_list = make_vector_view<customizer::MultiLevelEdgeBasedGraphView::EdgeArrayEntry>(
-            index, name + "/edge_array");
-    auto node_to_offset = make_vector_view<customizer::MultiLevelEdgeBasedGraphView::EdgeOffset>(
-        index, name + "/node_to_edge_offset");
-    auto node_weights = make_vector_view<EdgeWeight>(index, name + "/node_weights");
-    auto node_durations = make_vector_view<EdgeDuration>(index, name + "/node_durations");
-    auto node_distances = make_vector_view<EdgeDistance>(index, name + "/node_distances");
-    auto is_forward_edge = make_vector_view<bool>(index, name + "/is_forward_edge");
-    auto is_backward_edge = make_vector_view<bool>(index, name + "/is_backward_edge");
-
-    auto graph = customizer::MultiLevelEdgeBasedGraphView(node_list,
-                                                          edge_list,
-                                                          node_to_offset,
-                                                          node_weights,
-                                                          node_durations,
-                                                          node_distances,
-                                                          is_forward_edge,
-                                                          is_backward_edge);
-    if (block_nodes)
-        graph.bindNodeBlocks(
-            make_vector_view<util::BlockDeltaHeader>(index, name + "/node_blocks/headers"),
-            make_vector_view<std::uint64_t>(index, name + "/node_blocks/words"),
-            index.GetBlockPtr<std::uint64_t>(name + "/node_blocks/count"));
-    if (packed)
-    {
-        const auto bytes = make_vector_view<std::uint8_t>(index, packed_name);
-        if (index.GetBlockSize(packed_name) != bytes.size())
-            throw util::exception("Packed graph byte count does not match the archive");
-        graph.bindPackedEdges(bytes);
-    }
-    return graph;
-}
 
 inline auto make_maneuver_overrides_views(const SharedDataIndex &index, const std::string &name)
 {

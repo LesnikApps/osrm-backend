@@ -118,13 +118,9 @@ inline unsigned generateServerProgramOptions(const int argc,
     using std::filesystem::path;
 
     const auto hardware_threads = std::max<int>(1, std::thread::hardware_concurrency());
-#ifdef DUDELKA_CH_MMAP_ONLY
     constexpr int default_threads = 1;
     constexpr bool default_mmap = true;
-#else
-    const int default_threads = hardware_threads;
-    constexpr bool default_mmap = false;
-#endif
+
 
     // declare a group of options that will be allowed only on command line
     boost::program_options::options_description generic_options("Options");
@@ -158,20 +154,20 @@ inline unsigned generateServerProgramOptions(const int argc,
          "Default keepalive-timeout. Default: 5 seconds.") //
         ("shared-memory,s",
          value<bool>(&config.use_shared_memory)->implicit_value(true)->default_value(false),
-         "Load data from shared memory") //
+         "Unsupported: shared memory is not available") //
         ("memory_file",
          value<std::filesystem::path>(&config.memory_file),
-         "DEPRECATED: Will behave the same as --mmap.")(
+         "Unsupported legacy memory-file option.")(
             "mmap,m",
             value<bool>(&config.use_mmap)->implicit_value(true)->default_value(default_mmap),
             "Map datafiles directly, do not use any additional memory.") //
         ("dataset-name",
          value<std::string>(&config.dataset_name),
-         "Name of the shared memory dataset to connect to.") //
+         "Unsupported legacy dataset-name option.") //
         ("algorithm,a",
          value<EngineConfig::Algorithm>(&config.algorithm)
              ->default_value(EngineConfig::Algorithm::CH, "CH"),
-         "Algorithm to use for the data. Can be CH, MLD.") //
+         "Routing algorithm (CH only).") //
         ("disable-feature-dataset",
          value<std::vector<storage::FeatureDataset>>(&config.disable_feature_dataset)->multitoken(),
          "Disables a feature dataset from being loaded into memory if not needed. Options: "
@@ -257,14 +253,13 @@ inline unsigned generateServerProgramOptions(const int argc,
     }
 
     boost::program_options::notify(option_variables);
-#ifdef DUDELKA_CH_MMAP_ONLY
     if (config.algorithm != EngineConfig::Algorithm::CH || config.use_shared_memory ||
         !config.use_mmap || !config.memory_file.empty() || !config.dataset_name.empty())
     {
         util::Log(logERROR) << "Dudelka runtime requires CH and direct mmap";
         return INIT_FAILED;
     }
-#endif
+
     if (requested_thread_num < 1)
     {
         util::Log(logERROR) << "At least one worker thread is required";
@@ -283,18 +278,8 @@ inline unsigned generateServerProgramOptions(const int argc,
         max_body_size = server::deriveMaxBodySize(config);
     }
 
-    if (!config.use_shared_memory && option_variables.contains("base"))
-    {
+    if (option_variables.contains("base"))
         return INIT_OK_START_ENGINE;
-    }
-    else if (config.use_shared_memory && !option_variables.contains("base"))
-    {
-        return INIT_OK_START_ENGINE;
-    }
-    else if (config.use_shared_memory && option_variables.contains("base"))
-    {
-        util::Log(logWARNING) << "Shared memory settings conflict with path settings.";
-    }
 
     std::cout << visible_options;
     return INIT_OK_DO_NOT_START_ENGINE;
@@ -343,26 +328,18 @@ try
     {
         config.storage_config = storage::StorageConfig(base_path, config.disable_feature_dataset);
     }
-    if (!config.use_shared_memory && !config.storage_config.IsValid())
+    if (!config.storage_config.IsValid())
     {
         util::Log(logERROR) << "Required files are missing, cannot continue";
         return EXIT_FAILURE;
     }
     if (!config.IsValid())
     {
-        if (base_path.empty() != config.use_shared_memory)
-        {
-            util::Log(logWARNING) << "Path settings and shared memory conflicts.";
-        }
+        util::Log(logERROR) << "Invalid CH mmap configuration.";
         return EXIT_FAILURE;
     }
 
     util::Log() << "starting up engines, " << OSRM_VERSION;
-
-    if (config.use_shared_memory)
-    {
-        util::Log() << "Loading from shared memory";
-    }
 
     util::Log() << "Threads: " << requested_thread_num;
     util::Log() << "IP address: " << ip_address;

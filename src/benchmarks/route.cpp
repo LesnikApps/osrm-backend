@@ -30,11 +30,10 @@ try
 
     using namespace osrm;
 
-    // Configure based on a .osrm base path, and no datasets in shared mem from osrm-datastore
+    // Configure the CH mmap router from a .osrm base path.
     EngineConfig config;
     config.storage_config = {argv[1]};
-    config.algorithm = (argc > 2 && std::string{argv[2]} == "mld") ? EngineConfig::Algorithm::MLD
-                                                                   : EngineConfig::Algorithm::CH;
+    config.algorithm = EngineConfig::Algorithm::CH;
     config.use_shared_memory = false;
 
     // Routing machine with several services (such as Route, Table, Nearest, Trip, Match)

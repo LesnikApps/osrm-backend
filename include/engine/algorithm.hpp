@@ -13,23 +13,14 @@ struct Algorithm final
 {
 };
 } // namespace ch
-// Multi-Level Dijkstra
-namespace mld
-{
-struct Algorithm final
-{
-};
-} // namespace mld
 
 // Algorithm names
 template <typename AlgorithmT> const char *name();
 template <> inline const char *name<ch::Algorithm>() { return "CH"; }
-template <> inline const char *name<mld::Algorithm>() { return "MLD"; }
 
 // Algorithm identifier
 template <typename AlgorithmT> const char *identifier();
 template <> inline const char *identifier<ch::Algorithm>() { return "ch"; }
-template <> inline const char *identifier<mld::Algorithm>() { return "mld"; }
 
 template <typename AlgorithmT> struct HasShortestPathSearch final : std::false_type
 {
@@ -54,9 +45,6 @@ template <typename AlgorithmT> struct IsRoutingAlgorithm final : std::false_type
 template <> struct IsRoutingAlgorithm<ch::Algorithm> final : std::true_type
 {
 };
-template <> struct IsRoutingAlgorithm<mld::Algorithm> final : std::true_type
-{
-};
 
 // Algorithms supported by Contraction Hierarchies
 template <> struct HasShortestPathSearch<ch::Algorithm> final : std::true_type
@@ -75,22 +63,6 @@ template <> struct HasExcludeFlags<ch::Algorithm> final : std::true_type
 {
 };
 
-// Algorithms supported by Multi-Level Dijkstra
-template <> struct HasDirectShortestPathSearch<mld::Algorithm> final : std::true_type
-{
-};
-template <> struct HasShortestPathSearch<mld::Algorithm> final : std::true_type
-{
-};
-template <> struct HasManyToManySearch<mld::Algorithm> final : std::true_type
-{
-};
-template <> struct SupportsDistanceAnnotationType<mld::Algorithm> final : std::false_type
-{
-};
-template <> struct HasExcludeFlags<mld::Algorithm> final : std::true_type
-{
-};
 } // namespace osrm::engine::routing_algorithms
 
 #endif

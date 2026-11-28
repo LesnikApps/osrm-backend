@@ -35,7 +35,7 @@ BOOST_AUTO_TEST_CASE(redirected_partition_preserves_source_dataset)
         return std::vector<char>(std::istreambuf_iterator<char>(stream), {});
     };
     std::map<std::filesystem::path, std::vector<char>> original;
-    for (const auto &entry : std::filesystem::directory_iterator(OSRM_TEST_DATA_DIR "/mld"))
+    for (const auto &entry : std::filesystem::directory_iterator(OSRM_TEST_DATA_DIR "/ch"))
     {
         if (!entry.path().filename().string().starts_with("monaco.osrm."))
             continue;

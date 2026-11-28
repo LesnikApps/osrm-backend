@@ -1,9 +1,6 @@
 #include "engine/routing_algorithms/direct_shortest_path.hpp"
 #include "engine/routing_algorithms/routing_base.hpp"
 #include "engine/routing_algorithms/routing_base_ch.hpp"
-#ifndef DUDELKA_CH_MMAP_ONLY
-#include "engine/routing_algorithms/routing_base_mld.hpp"
-#endif
 
 namespace osrm::engine::routing_algorithms
 {
@@ -61,35 +58,5 @@ InternalRouteResult directShortestPathSearch(SearchEngineData<ch::Algorithm> &en
     return extractRoute(facade, weight, endpoint_candidates, unpacked_nodes, unpacked_edges);
 }
 
-#ifndef DUDELKA_CH_MMAP_ONLY
-template <>
-InternalRouteResult directShortestPathSearch(SearchEngineData<mld::Algorithm> &engine_working_data,
-                                             const DataFacade<mld::Algorithm> &facade,
-                                             const PhantomEndpointCandidates &endpoint_candidates)
-{
-    engine_working_data.InitializeOrClearFirstThreadLocalStorage(facade.GetNumberOfNodes(),
-                                                                 facade.GetMaxBorderNodeID() + 1);
-    engine_working_data.InitializeUnpackingCache(facade.GetNumberOfNodes(),
-                                                 facade.GetNumberOfEdges());
-    auto &forward_heap = *engine_working_data.forward_heap_1;
-    auto &reverse_heap = *engine_working_data.reverse_heap_1;
-    insertNodesInHeaps(forward_heap, reverse_heap, endpoint_candidates);
-
-    auto unpacked_path = mld::search(engine_working_data,
-                                     facade,
-                                     forward_heap,
-                                     reverse_heap,
-                                     getForceStepNodes(endpoint_candidates),
-                                     INVALID_EDGE_WEIGHT,
-                                     endpoint_candidates);
-
-    return extractRoute(facade,
-                        unpacked_path.weight,
-                        endpoint_candidates,
-                        unpacked_path.nodes,
-                        unpacked_path.edges);
-}
-
-#endif
 
 } // namespace osrm::engine::routing_algorithms

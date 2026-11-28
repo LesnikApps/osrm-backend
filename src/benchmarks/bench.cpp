@@ -538,7 +538,7 @@ try
     if (argc < 6)
     {
         std::cerr << "Usage: " << argv[0]
-                  << " data.osrm <mld|ch> <path to GPS traces.csv> "
+                  << " data.osrm <ch> <path to GPS traces.csv> "
                      "<route|trip|table|nearest> <number_of_iterations>\n";
         return EXIT_FAILURE;
     }
@@ -546,8 +546,12 @@ try
     // Configure based on a .osrm base path, and no datasets in shared mem from osrm-datastore
     EngineConfig config;
     config.storage_config = {argv[1]};
-    config.algorithm =
-        std::string{argv[2]} == "mld" ? EngineConfig::Algorithm::MLD : EngineConfig::Algorithm::CH;
+    if (std::string{argv[2]} != "ch")
+    {
+        std::cerr << "Only CH is supported\n";
+        return EXIT_FAILURE;
+    }
+    config.algorithm = EngineConfig::Algorithm::CH;
     config.use_shared_memory = false;
 
     // Routing machine with several services (such as Route, Table, Nearest, Trip)

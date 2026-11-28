@@ -15,10 +15,6 @@ file(GLOB PartitionTestsSources
     partitioner_tests.cpp
     partitioner/*.cpp)
 
-file(GLOB CustomizerTestsSources
-    customizer_tests.cpp
-    customizer/*.cpp)
-
 file(GLOB UpdaterTestsSources
     updater_tests.cpp
     updater/*.cpp)
@@ -32,7 +28,6 @@ file(GLOB LibraryTestsSources
     library/*.cpp)
 list(REMOVE_ITEM LibraryTestsSources
     ${CMAKE_CURRENT_SOURCE_DIR}/library/contract.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/library/customize.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/library/extract.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/library/partition.cpp)
 
@@ -43,10 +38,6 @@ file(GLOB LibraryExtractTestsSources
 file(GLOB LibraryContractTestsSources
     library_tests.cpp
     library/contract.cpp)
-
-file(GLOB LibraryCustomizeTestsSources
-    library_tests.cpp
-    library/customize.cpp)
 
 file(GLOB LibraryPartitionTestsSources
     library_tests.cpp
@@ -76,10 +67,6 @@ add_executable(partitioner-tests EXCLUDE_FROM_ALL
 	${PartitionTestsSources}
 	$<TARGET_OBJECTS:PARTITIONER> $<TARGET_OBJECTS:UTIL>)
 
-add_executable(customizer-tests EXCLUDE_FROM_ALL
-    ${CustomizerTestsSources}
-    $<TARGET_OBJECTS:CUSTOMIZER> $<TARGET_OBJECTS:UPDATER> $<TARGET_OBJECTS:UTIL>)
-
 add_executable(updater-tests EXCLUDE_FROM_ALL
     ${UpdaterTestsSources}
     $<TARGET_OBJECTS:UPDATER> $<TARGET_OBJECTS:UPDATER> $<TARGET_OBJECTS:UTIL>)
@@ -96,9 +83,6 @@ add_executable(library-extract-tests EXCLUDE_FROM_ALL
 
 add_executable(library-contract-tests EXCLUDE_FROM_ALL
 	${LibraryContractTestsSources})
-
-add_executable(library-customize-tests EXCLUDE_FROM_ALL
-    ${LibraryCustomizeTestsSources})
 
 add_executable(library-partition-tests EXCLUDE_FROM_ALL
     ${LibraryPartitionTestsSources})
@@ -129,7 +113,7 @@ if (NOT WIN32)
     COMMAND make -C ${TEST_DATA_DIR} OSRM_BUILD_DIR=$ENV{OSRM_BUILD_DIR}
     COMMENT "Building test data in ${TEST_DATA_DIR}"
     VERBATIM)
-  add_dependencies(test-data osrm-extract osrm-contract osrm-partition osrm-customize)
+  add_dependencies(test-data osrm-extract osrm-contract osrm-partition)
 endif()
 
 
@@ -138,7 +122,6 @@ target_compile_definitions(extractor-tests PRIVATE OSRM_PROFILES_DIR="${CMAKE_SO
 target_compile_definitions(library-tests PRIVATE OSRM_TEST_DATA_DIR="${TEST_DATA_DIR}")
 target_compile_definitions(library-extract-tests PRIVATE OSRM_TEST_DATA_DIR="${TEST_DATA_DIR}")
 target_compile_definitions(library-contract-tests PRIVATE OSRM_TEST_DATA_DIR="${TEST_DATA_DIR}")
-target_compile_definitions(library-customize-tests PRIVATE OSRM_TEST_DATA_DIR="${TEST_DATA_DIR}")
 target_compile_definitions(library-partition-tests PRIVATE OSRM_TEST_DATA_DIR="${TEST_DATA_DIR}")
 target_compile_definitions(updater-tests PRIVATE TEST_DATA_DIR="${UPDATER_TEST_DATA_DIR}")
 target_compile_definitions(contractor-tests PRIVATE TEST_DATA_DIR="${TEST_DATA_DIR}")
@@ -148,11 +131,9 @@ target_include_directories(engine-tests PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(library-tests PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(library-extract-tests PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(library-contract-tests PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_include_directories(library-customize-tests PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(library-partition-tests PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(util-tests PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(partitioner-tests PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_include_directories(customizer-tests PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(updater-tests PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(contractor-tests PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(storage-tests PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -160,12 +141,10 @@ target_include_directories(storage-tests PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(engine-tests osrm_store ${ENGINE_LIBRARIES} ${Boost_UNIT_TEST_FRAMEWORK_LIBRARY})
 target_link_libraries(extractor-tests osrm_extract ${EXTRACTOR_LIBRARIES} ${Boost_UNIT_TEST_FRAMEWORK_LIBRARY})
 target_link_libraries(partitioner-tests osrm_partition ${PARTITIONER_LIBRARIES} ${Boost_UNIT_TEST_FRAMEWORK_LIBRARY})
-target_link_libraries(customizer-tests osrm_customize ${CUSTOMIZER_LIBRARIES} ${Boost_UNIT_TEST_FRAMEWORK_LIBRARY})
 target_link_libraries(updater-tests osrm_update ${UPDATER_LIBRARIES} ${Boost_UNIT_TEST_FRAMEWORK_LIBRARY})
 target_link_libraries(library-tests osrm ${ENGINE_LIBRARIES} ${Boost_UNIT_TEST_FRAMEWORK_LIBRARY})
 target_link_libraries(library-extract-tests osrm_extract ${Boost_UNIT_TEST_FRAMEWORK_LIBRARY})
 target_link_libraries(library-contract-tests osrm_contract ${Boost_UNIT_TEST_FRAMEWORK_LIBRARY})
-target_link_libraries(library-customize-tests osrm_customize osrm ${Boost_UNIT_TEST_FRAMEWORK_LIBRARY})
 target_link_libraries(library-partition-tests osrm_partition ${Boost_UNIT_TEST_FRAMEWORK_LIBRARY})
 target_link_libraries(server-tests osrm ${Boost_UNIT_TEST_FRAMEWORK_LIBRARY})
 target_link_libraries(util-tests osrm_store ${UTIL_LIBRARIES} ${Boost_UNIT_TEST_FRAMEWORK_LIBRARY})
@@ -187,13 +166,11 @@ set(TEST_TARGETS
     contractor-tests
     extractor-tests
     partitioner-tests
-    customizer-tests
     updater-tests
     storage-tests
     library-tests
     library-extract-tests
     library-contract-tests
-    library-customize-tests
     library-partition-tests
     server-tests
     util-tests
@@ -204,7 +181,6 @@ set(LIBRARY_TEST_TARGETS
     library-tests
     library-extract-tests
     library-contract-tests
-    library-customize-tests
     library-partition-tests
 )
 

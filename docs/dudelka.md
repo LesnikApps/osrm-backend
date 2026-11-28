@@ -29,34 +29,25 @@ is made in this phase.
 Match and Tile HTTP/C++ services, parsers and dedicated routing implementations
 are removed. Alternative route searches are removed; `alternatives=false` and
 `alternatives=0` remain accepted, positive requests return `NotImplemented`.
-The normal CH and MLD shortest-path and matrix searches are unchanged.
-Unused CH secondary/tertiary heaps and map-matching TLS heaps are removed.
-The MLD matching helper type and profile/storage fields remain for the MLD and
-serialization audit; this phase does not change the serialized graph contract.
-
+CH shortest-path and matrix searches are unchanged. Unused CH secondary and tertiary heaps and Map Matching heaps are removed.
 
 Keep Route, Nearest, Table, Trip, JSON, geometry, hints, distance annotations,
 R-tree, access rules, Lua preprocessing and intersection bearings (the Rust
 navigation-stress implementation reads step intersections).
 
-The Debian production build now enables `DUDELKA_CH_MMAP_ONLY`: no MLD search
-implementations or process/shared-memory allocators are compiled into ENGINE,
-only CH is instantiated, and the router defaults to one worker and direct mmap.
-Explicit MLD, non-mmap and shared-memory startup modes are rejected.
-CH query storage ignores cells, partition, mldgr and cell_metrics files even
-if present, including the native-turn-format probe. The partitioner remains
-available for CH preprocessing/locality. No graph format changes.
+All builds now instantiate CH only with direct read-only mmap, defaulting to one
+worker per region. MLD query code, alternate memory allocators, shared memory
+monitoring and osrm-customize/osrm-datastore sources and build targets are
+removed. Legacy startup flags are retained only for explicit rejection.
+The CH loader ignores unused MLD/partition shards and validates connectivity
+checksums against guidance before mapping. JSON is the only response format.
 
-This is an intermediate build split: a separate native developer build with
-`DUDELKA_CH_MMAP_ONLY=OFF` retains the remaining upstream MLD and storage
-regression tests while the shared preprocessing dependencies are audited.
-FlatBuffers response serialization, schemas, and the FlatBuffers and vtzero
-build dependencies are removed. Only JSON is supported by GET and POST;
-unsupported binary formats are rejected as InvalidQuery. Next remove the
-remaining unused MLD and storage-provider code paths from the source tree. Do not delete partitioner, guidance or storage code
-merely because a related endpoint is unused. The new master compact data path
-and common storage types require a fresh dependency audit. No claim of RAM
-savings from removing packaging and wrappers.
+Partitioner remains available for optional locality improvements; its
+partition and cell-storage structures (including the metric helper needed by
+cell-storage tests) are retained. The compact query format and CH algorithms
+are unchanged. The C++ and Cucumber suites now target CH/mmap; obsolete
+MLD-only tests are removed. No memory savings are claimed for removing code
+that was already excluded from production builds.
 
 ## Verification
 

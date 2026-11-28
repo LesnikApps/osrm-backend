@@ -361,9 +361,6 @@ Given(/^the data has been partitioned$/, function () {
   return this.partition();
 });
 
-Given(/^the data has been customized$/, function () {
-  return this.customize();
-});
 
 Given(/^osrm-routed is stopped$/, () => {
   return env.osrmLoader.kill();

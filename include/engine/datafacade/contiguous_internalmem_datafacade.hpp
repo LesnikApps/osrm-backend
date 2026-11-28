@@ -20,7 +20,6 @@
 #include <boost/assert.hpp>
 
 #include <algorithm>
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -203,17 +202,7 @@ class ContiguousInternalMemoryDataFacadeBase : public BaseDataFacade
 
         exclude_mask = m_profile_properties->excludable_classes[exclude_index];
 
-        // We no longer use "/common/connectivity_checksum", as osrm.edges is an optional dataset.
-        // Instead, we load the value from the MLD or CH graph, whichever is loaded.
-        if (isIndexed(index, "/mld/connectivity_checksum"))
-        {
-            m_check_sum = *index.GetBlockPtr<std::uint32_t>("/mld/connectivity_checksum");
-        }
-        else
-        {
-            BOOST_ASSERT(isIndexed(index, "/ch/connectivity_checksum"));
-            m_check_sum = *index.GetBlockPtr<std::uint32_t>("/ch/connectivity_checksum");
-        }
+        m_check_sum = *index.GetBlockPtr<std::uint32_t>("/ch/connectivity_checksum");
 
         m_data_timestamp = make_timestamp_view(index, "/common/timestamp");
 
@@ -274,8 +263,7 @@ class ContiguousInternalMemoryDataFacadeBase : public BaseDataFacade
     }
 
   public:
-    // allows switching between process_memory/shared_memory datafacade, based on the type of
-    // allocator
+    // Holds immutable views backed by the mmap allocator.
     ContiguousInternalMemoryDataFacadeBase(std::shared_ptr<ContiguousBlockAllocator> allocator_,
                                            const std::string &metric_name,
                                            const std::size_t exclude_index,
@@ -626,113 +614,6 @@ class ContiguousInternalMemoryDataFacade<CH>
     }
 };
 
-template <> class ContiguousInternalMemoryAlgorithmDataFacade<MLD> : public AlgorithmDataFacade<MLD>
-{
-    // MLD data
-    partitioner::MultiLevelPartitionView mld_partition;
-    partitioner::CellStorageView mld_cell_storage;
-    customizer::CellMetricView mld_cell_metric;
-    using QueryGraph = customizer::MultiLevelEdgeBasedGraphView;
-    using GraphNode = QueryGraph::NodeArrayEntry;
-    using GraphEdge = QueryGraph::EdgeArrayEntry;
-
-    QueryGraph query_graph;
-
-    // Each exclusion and each loaded dataset has its own immutable facade.
-    inline static std::atomic<std::uint64_t> next_unpacking_cache_id{0};
-    const std::uint64_t m_unpacking_cache_id =
-        next_unpacking_cache_id.fetch_add(1, std::memory_order_relaxed);
-
-    void InitializeInternalPointers(const storage::SharedDataIndex &index,
-                                    const std::string &metric_name,
-                                    const std::size_t exclude_index)
-    {
-        mld_partition = make_partition_view(index, "/mld/multilevelpartition");
-        mld_cell_metric =
-            make_filtered_cell_metric_view(index, "/mld/metrics/" + metric_name, exclude_index);
-        mld_cell_storage = make_cell_storage_view(index, "/mld/cellstorage");
-        query_graph = make_multi_level_graph_view(index, "/mld/multilevelgraph");
-    }
-
-    // allocator that keeps the allocation data
-    std::shared_ptr<ContiguousBlockAllocator> allocator;
-
-  public:
-    ContiguousInternalMemoryAlgorithmDataFacade(
-        std::shared_ptr<ContiguousBlockAllocator> allocator_,
-        const std::string &metric_name,
-        const std::size_t exclude_index)
-        : allocator(std::move(allocator_))
-    { InitializeInternalPointers(allocator->GetIndex(), metric_name, exclude_index); }
-
-    std::uint64_t getUnpackingCacheId() const { return m_unpacking_cache_id; }
-
-    const partitioner::MultiLevelPartitionView &GetMultiLevelPartition() const override
-    { return mld_partition; }
-
-    const partitioner::CellStorageView &GetCellStorage() const override { return mld_cell_storage; }
-
-    const customizer::CellMetricView &GetCellMetric() const override { return mld_cell_metric; }
-
-    // search graph access
-    unsigned GetNumberOfNodes() const override final { return query_graph.GetNumberOfNodes(); }
-
-    unsigned GetMaxBorderNodeID() const override final { return query_graph.GetMaxBorderNodeID(); }
-
-    unsigned GetNumberOfEdges() const override final { return query_graph.GetNumberOfEdges(); }
-
-    unsigned GetOutDegree(const NodeID edge_based_node_id) const override final
-    { return query_graph.GetOutDegree(edge_based_node_id); }
-
-    EdgeRange GetAdjacentEdgeRange(const NodeID edge_based_node_id) const override final
-    { return query_graph.GetAdjacentEdgeRange(edge_based_node_id); }
-
-    EdgeWeight GetNodeWeight(const NodeID edge_based_node_id) const override final
-    { return query_graph.GetNodeWeight(edge_based_node_id); }
-
-    EdgeDuration GetNodeDuration(const NodeID edge_based_node_id) const override final
-    { return query_graph.GetNodeDuration(edge_based_node_id); }
-
-    EdgeDistance GetNodeDistance(const NodeID edge_based_node_id) const override final
-    { return query_graph.GetNodeDistance(edge_based_node_id); }
-
-    bool IsForwardEdge(const NodeID edge_based_node_id) const override final
-    { return query_graph.IsForwardEdge(edge_based_node_id); }
-
-    bool IsBackwardEdge(const NodeID edge_based_node_id) const override final
-    { return query_graph.IsBackwardEdge(edge_based_node_id); }
-
-    NodeID GetTarget(const EdgeID edge_based_edge_id) const override final
-    { return query_graph.GetTarget(edge_based_edge_id); }
-
-    EdgeData GetEdgeData(const EdgeID edge_based_edge_id) const override final
-    { return query_graph.GetEdgeData(edge_based_edge_id); }
-
-    EdgeRange GetBorderEdgeRange(const LevelID level,
-                                 const NodeID edge_based_node_id) const override final
-    { return query_graph.GetBorderEdgeRange(level, edge_based_node_id); }
-
-    // searches for a specific edge
-    EdgeID FindEdge(const NodeID edge_based_node_from,
-                    const NodeID edge_based_node_to) const override final
-    { return query_graph.FindEdge(edge_based_node_from, edge_based_node_to); }
-};
-
-template <>
-class ContiguousInternalMemoryDataFacade<MLD> final
-    : public ContiguousInternalMemoryDataFacadeBase,
-      public ContiguousInternalMemoryAlgorithmDataFacade<MLD>
-{
-  private:
-  public:
-    ContiguousInternalMemoryDataFacade(const std::shared_ptr<ContiguousBlockAllocator> &allocator,
-                                       const std::string &metric_name,
-                                       const std::size_t exclude_index)
-        : ContiguousInternalMemoryDataFacadeBase(allocator, metric_name, exclude_index),
-          ContiguousInternalMemoryAlgorithmDataFacade<MLD>(allocator, metric_name, exclude_index)
-    {
-    }
-};
 } // namespace osrm::engine::datafacade
 
 #endif // CONTIGUOUS_INTERNALMEM_DATAFACADE_HPP

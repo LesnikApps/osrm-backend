@@ -18,7 +18,7 @@ When(/^I run "osrm-routed\s?(.*?)"$/, function (options, callback) {
 });
 
 When(
-  /^I run "osrm-(extract|contract|partition|customize)\s?(.*?)"$/,
+  /^I run "osrm-(extract|contract|partition)\s?(.*?)"$/,
   function (binary, options, callback) {
     const child = runBinSync(
       `osrm-${binary}`,
@@ -41,23 +41,6 @@ When(
       binary,
       this.expandOptions(options),
       { env : this.environment },
-      this.log
-    );
-    this.saveChildOutput(child);
-    callback();
-  },
-);
-
-When(
-  /^I run "osrm-datastore\s?(.*?)"(?: with input "([^"]*)")?$/,
-  function (args, input, callback) {
-    const options = { env : this.environment };
-    if (input != null) // Check for both null and undefined
-      options.input = input;
-    const child = runBinSync(
-      'osrm-datastore',
-      this.expandOptions(args),
-      options,
       this.log
     );
     this.saveChildOutput(child);

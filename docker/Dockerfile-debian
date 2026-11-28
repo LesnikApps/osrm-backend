@@ -91,7 +91,6 @@ RUN --mount=type=cache,target=/root/.ccache \
         -DENABLE_ASSERTIONS=${ENABLE_ASSERTIONS} \
         -DENABLE_LTO=On \
         -DBUILD_SHARED_LIBS=OFF \
-        -DDUDELKA_CH_MMAP_ONLY=ON \
         -DOSRM_BUILD_TESTING=OFF \
         -DOSRM_BUILD_BENCHMARKS=OFF \
         -DCMAKE_C_COMPILER_LAUNCHER=ccache \

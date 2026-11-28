@@ -3,8 +3,8 @@
 set -o errexit
 set -o pipefail
 
-loadmethods=(mmap directly datastore)
-algorithms=(ch mld)
+loadmethods=(mmap)
+algorithms=(ch)
 base=home
 
 if [ -n "$GITHUB_STEP_SUMMARY" ]; then

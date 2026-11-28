@@ -1,10 +1,10 @@
-// osrm-routed process management and data loading strategies (datastore, mmap, direct)
+// osrm-routed process management and read-only mmap data loading
 import child_process from 'node:child_process';
 
 import waitOn from 'wait-on';
 
 import { env } from '../support/env.js';
-import { runBinSync, mkBinPath } from '../support/run.js';
+import { mkBinPath } from '../support/run.js';
 
 /**
  * A class for running osrm-routed. Subclasses implement alternate ways of data loading.
@@ -90,22 +90,6 @@ class OSRMBaseLoader {
   }
   /** Called at the end of the cucumber run */
   afterAll() { return Promise.resolve(); }
-}
-
-/** This loader tells osrm-routed to load data directly from .osrm files into memory */
-export class OSRMDirectLoader extends OSRMBaseLoader {
-  before(scenario) {
-    return this.spawn(scenario, [
-      scenario.osrmCacheFile,
-      '-p',
-      env.wp.port,
-      '-i',
-      env.wp.ip,
-      '-a',
-      env.wp.algorithm.toUpperCase(),
-    ].concat(scenario.loaderArgs),
-    scenario.log);
-  }
 }
 
 /** This loader tells osrm-routed to use memory-mapped files. */

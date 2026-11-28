@@ -43,7 +43,7 @@ struct DirectLoadFixture
     {
         osrm::EngineConfig config;
         config.use_shared_memory = false;
-        config.use_mmap = false;
+        config.use_mmap = true;
         config.storage_config = {Base};
         config.algorithm = osrm::EngineConfig::Algorithm::CH;
         return osrm::OSRM{config};
@@ -60,16 +60,6 @@ BOOST_AUTO_TEST_CASE(test_ch)
     config.use_shared_memory = false;
     config.storage_config = storage::StorageConfig(OSRM_TEST_DATA_DIR "/ch/monaco.osrm");
     config.algorithm = EngineConfig::Algorithm::CH;
-    OSRM osrm{config};
-}
-
-BOOST_AUTO_TEST_CASE(test_mld)
-{
-    using namespace osrm;
-    EngineConfig config;
-    config.use_shared_memory = false;
-    config.storage_config = storage::StorageConfig(OSRM_TEST_DATA_DIR "/mld/monaco.osrm");
-    config.algorithm = EngineConfig::Algorithm::MLD;
     OSRM osrm{config};
 }
 

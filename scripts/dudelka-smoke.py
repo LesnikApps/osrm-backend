@@ -61,6 +61,28 @@ def run_smoke(tools, runtime):
                "-t", "1", "-p", "/opt/foot.lua", "/data/tiny.osm")
         docker("run", "--rm", "-v", mount, tools, "osrm-contract",
                "-t", "1", "/data/tiny.osrm")
+        # An incompatible guidance checksum must be rejected before mapping.
+        # Use the existing CH graph with a malformed checksum tar entry.
+        import tarfile
+        edges = Path(tmp) / "tiny.osrm.edges"
+        saved_edges = edges.read_bytes()
+        with tarfile.open(edges, "r") as archive:
+            member = next(member for member in archive.getmembers()
+                          if member.name.lstrip("/") == "common/connectivity_checksum")
+        corrupt = bytearray(saved_edges)
+        corrupt[member.offset_data] ^= 1
+        replacement = Path(tmp) / "tiny.osrm.edges.test"
+        replacement.write_bytes(corrupt)
+        replacement.replace(edges)
+        try:
+            proc = subprocess.run(["docker", "run", "--rm", "-v", mount + ":ro",
+                                   runtime, "osrm-routed", "--trial=1",
+                                   "/data/tiny.osrm"],
+                                  capture_output=True, text=True, timeout=20)
+            assert proc.returncode != 0 and "does not equal to checksum" in (
+                proc.stdout + proc.stderr), (proc.returncode, proc.stdout, proc.stderr)
+        finally:
+            edges.write_bytes(saved_edges)
         # Deliberately invalid unused MLD/partition shards must not be opened by CH.
         for suffix in ("cells", "partition", "mldgr", "cell_metrics"):
             (Path(tmp) / ("tiny.osrm." + suffix)).write_bytes(b"unused")

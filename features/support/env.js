@@ -6,7 +6,7 @@ import https from 'node:https';
 import path from 'node:path';
 import util from 'node:util';
 
-import { OSRMDatastoreLoader, OSRMDirectLoader, OSRMmmapLoader } from '../lib/osrm_loader.js';
+import { OSRMmmapLoader } from '../lib/osrm_loader.js';
 
 /** Global environment for all scenarios. */
 class Env {
@@ -93,7 +93,7 @@ class Env {
     /** binaries that must be present */
     this.requiredBinaries = [];
 
-    for (const i of ['extract', 'contract', 'customize', 'partition']) {
+    for (const i of ['extract', 'contract', 'partition']) {
       const bin = path.join(wp.buildPath, `osrm-${i}${this.EXE}`);
       this.extractionBinaries.push(bin);
       this.requiredBinaries.push(bin);
@@ -101,7 +101,7 @@ class Env {
     for (const i of 'routed'.split()) {
       this.requiredBinaries.push(path.join(wp.buildPath, `osrm-${i}${this.EXE}`));
     }
-    for (const i of ['_extract', '_contract', '_customize', '_partition', '']) {
+    for (const i of ['_extract', '_contract', '_partition', '']) {
       const lib = path.join(wp.buildPath, util.format(this.LIB, `osrm${i}`));
       this.libraries.push(lib);
     }
@@ -128,11 +128,7 @@ class Env {
   }
 
   setLoadMethod(method) {
-    if (method === 'datastore') {
-      this.osrmLoader = new OSRMDatastoreLoader(this);
-    } else if (method === 'directly') {
-      this.osrmLoader = new OSRMDirectLoader(this);
-    } else if (method === 'mmap') {
+    if (method === 'mmap') {
       this.osrmLoader = new OSRMmmapLoader(this);
     } else {
       this.osrmLoader = null;

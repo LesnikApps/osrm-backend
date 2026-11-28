@@ -14,12 +14,19 @@ BOOST_AUTO_TEST_CASE(test_incompatible_with_mld)
         osrm::exception);
 }
 
-BOOST_AUTO_TEST_CASE(test_incompatible_with_ch)
+BOOST_AUTO_TEST_CASE(test_rejects_non_mmap)
 {
-    // Can't use the CH algorithm with MLD data
-    BOOST_CHECK_THROW(
-        getOSRM(OSRM_TEST_DATA_DIR "/mld/monaco.osrm", osrm::EngineConfig::Algorithm::CH),
-        osrm::exception);
+    osrm::EngineConfig config;
+    config.storage_config = {OSRM_TEST_DATA_DIR "/ch/monaco.osrm"};
+    config.use_mmap = false;
+    BOOST_CHECK_THROW(osrm::OSRM{config}, osrm::exception);
+}
+
+BOOST_AUTO_TEST_CASE(test_rejects_shared_memory)
+{
+    osrm::EngineConfig config;
+    config.use_shared_memory = true;
+    BOOST_CHECK_THROW(osrm::OSRM{config}, osrm::exception);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

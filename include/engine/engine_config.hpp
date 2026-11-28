@@ -49,15 +49,8 @@ namespace osrm::engine
  *  - Table
  *  - Nearest
  *
- * In addition, shared memory can be used for datasets loaded with osrm-datastore.
- *
- * You can chose between two algorithms:
- *  - Algorithm::CH
- *      Contraction Hierarchies, extremely fast queries but slow pre-processing. The default right
- * now.
- *  - Algorithm::MLD
- *      Multi Level Dijkstra, moderately fast in both pre-processing and query.
- *
+ * Dudelka supports only CH with read-only direct mmap. Legacy configuration
+ * fields are retained for explicit rejection of unsupported loading modes.
  * \see OSRM, StorageConfig
  */
 struct EngineConfig final
@@ -77,11 +70,8 @@ struct EngineConfig final
     int max_locations_nearest = 10;
     int max_results_nearest = -1;
     double default_radius = -1.0;
-#ifdef DUDELKA_CH_MMAP_ONLY
     bool use_shared_memory = false;
-#else
-    bool use_shared_memory = true;
-#endif
+
     std::filesystem::path memory_file;
     bool use_mmap = true;
     Algorithm algorithm = Algorithm::CH;

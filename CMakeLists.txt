@@ -33,7 +33,6 @@ option(ENABLE_DEBUG_LOGGING "Use debug logging in release mode" OFF)
 option(ENABLE_FUZZING "Fuzz testing using LLVM's libFuzzer" OFF)
 option(ENABLE_LTO "Use Link Time Optimisation" ON)
 option(ENABLE_SANITIZER "Use memory sanitizer for Debug build" OFF)
-option(DUDELKA_CH_MMAP_ONLY "Compile the production router with CH and file-backed mmap only" OFF)
 
 if(BUILD_AS_SUBPROJECT)
   set(OSRM_BUILD_AUXILIARY_TARGETS_DEFAULT OFF)
@@ -44,12 +43,6 @@ endif()
 option(OSRM_BUILD_TESTING "Build OSRM test targets" ${OSRM_BUILD_AUXILIARY_TARGETS_DEFAULT})
 option(OSRM_BUILD_BENCHMARKS "Build OSRM benchmark targets" ${OSRM_BUILD_AUXILIARY_TARGETS_DEFAULT})
 
-if(DUDELKA_CH_MMAP_ONLY)
-  if(OSRM_BUILD_TESTING OR OSRM_BUILD_BENCHMARKS)
-    message(FATAL_ERROR "The full upstream regression/benchmark targets require a separate build with DUDELKA_CH_MMAP_ONLY=OFF")
-  endif()
-  add_compile_definitions(DUDELKA_CH_MMAP_ONLY)
-endif()
 
 # Dependencies are provided by vcpkg in manifest mode (see vcpkg.json).
 # The vcpkg toolchain file is wired up via CMakePresets.json or by passing
@@ -187,23 +180,17 @@ list(REMOVE_ITEM UtilGlob ${SharedUtilSources})
 file(GLOB ExtractorGlob src/extractor/*.cpp src/extractor/*/*.cpp)
 file(GLOB GuidanceGlob src/guidance/*.cpp src/extractor/intersection/*.cpp)
 file(GLOB PartitionerGlob src/partitioner/*.cpp)
-file(GLOB CustomizerGlob src/customize/*.cpp)
 file(GLOB ContractorGlob src/contractor/*.cpp)
 file(GLOB UpdaterGlob src/updater/*.cpp)
 file(GLOB StorageGlob src/storage/*.cpp)
 file(GLOB ServerGlob src/server/*.cpp src/server/**/*.cpp)
 file(GLOB EngineGlob src/engine/*.cpp src/engine/**/*.cpp)
-if(DUDELKA_CH_MMAP_ONLY)
-  list(FILTER EngineGlob EXCLUDE REGEX "/routing_algorithms/(many_to_many_mld|routing_base_mld)[.]cpp$")
-  list(FILTER EngineGlob EXCLUDE REGEX "/datafacade/(process_memory_allocator|shared_memory_allocator)[.]cpp$")
-endif()
 
 add_library(UTIL OBJECT ${UtilGlob})
 # For historical reason the guidance and extract code are separate.
 # They are so entangled though (circular dependencies) that separate libraries are not feasible.
 add_library(EXTRACTOR OBJECT ${ExtractorGlob} ${GuidanceGlob})
 add_library(PARTITIONER OBJECT ${PartitionerGlob})
-add_library(CUSTOMIZER OBJECT ${CustomizerGlob})
 add_library(CONTRACTOR OBJECT ${ContractorGlob})
 add_library(UPDATER OBJECT ${UpdaterGlob})
 add_library(STORAGE OBJECT ${StorageGlob})
@@ -218,14 +205,11 @@ set_property(TARGET SERVER PROPERTY INTERPROCEDURAL_OPTIMIZATION FALSE)
 add_executable(osrm-routed src/tools/routed.cpp $<TARGET_OBJECTS:SERVER> $<TARGET_OBJECTS:UTIL>)
 add_executable(osrm-extract src/tools/extract.cpp)
 add_executable(osrm-partition src/tools/partition.cpp)
-add_executable(osrm-customize src/tools/customize.cpp)
 add_executable(osrm-contract src/tools/contract.cpp)
-add_executable(osrm-datastore src/tools/store.cpp $<TARGET_OBJECTS:UTIL>)
 add_library(osrm src/osrm/osrm.cpp $<TARGET_OBJECTS:ENGINE> $<TARGET_OBJECTS:UTIL>)
 add_library(osrm_contract src/osrm/contractor.cpp $<TARGET_OBJECTS:CONTRACTOR> $<TARGET_OBJECTS:UTIL>)
 add_library(osrm_extract src/osrm/extractor.cpp $<TARGET_OBJECTS:EXTRACTOR> $<TARGET_OBJECTS:UTIL>)
 add_library(osrm_partition src/osrm/partitioner.cpp $<TARGET_OBJECTS:PARTITIONER> $<TARGET_OBJECTS:UTIL>)
-add_library(osrm_customize src/osrm/customizer.cpp $<TARGET_OBJECTS:CUSTOMIZER> $<TARGET_OBJECTS:UTIL>)
 add_library(osrm_update $<TARGET_OBJECTS:UPDATER> $<TARGET_OBJECTS:UTIL>)
 # Share exception types and logging state across OSRM libraries.
 add_library(osrm_store ${SharedUtilSources} $<TARGET_OBJECTS:STORAGE> $<TARGET_OBJECTS:UTIL>)
@@ -236,7 +220,6 @@ add_library(osrm::osrm ALIAS osrm)
 add_library(osrm::contract ALIAS osrm_contract)
 add_library(osrm::extract ALIAS osrm_extract)
 add_library(osrm::partition ALIAS osrm_partition)
-add_library(osrm::customize ALIAS osrm_customize)
 add_library(osrm::update ALIAS osrm_update)
 add_library(osrm::store ALIAS osrm_store)
 
@@ -499,10 +482,8 @@ add_definitions(${OSRM_DEFINES})
 include_directories(SYSTEM ${DEPENDENCIES_INCLUDE_DIRS})
 
 # Binaries
-target_link_libraries(osrm-datastore osrm_store ${Boost_PROGRAM_OPTIONS_LIBRARY} LibArchive::LibArchive)
 target_link_libraries(osrm-extract osrm_extract ${Boost_PROGRAM_OPTIONS_LIBRARY})
 target_link_libraries(osrm-partition osrm_partition ${Boost_PROGRAM_OPTIONS_LIBRARY})
-target_link_libraries(osrm-customize osrm_customize ${Boost_PROGRAM_OPTIONS_LIBRARY})
 target_link_libraries(osrm-contract osrm_contract ${Boost_PROGRAM_OPTIONS_LIBRARY})
 target_link_libraries(osrm-routed osrm ${Boost_PROGRAM_OPTIONS_LIBRARY} ${OPTIONAL_SOCKET_LIBS} ${ZLIB_LIBRARY})
 
@@ -529,13 +510,6 @@ set(EXTRACTOR_LIBRARIES
     ${MAYBE_COVERAGE_LIBRARIES})
 set(PARTITIONER_LIBRARIES
     ${BOOST_ENGINE_LIBRARIES}
-    ${CMAKE_THREAD_LIBS_INIT}
-    ${TBB_LIBRARIES}
-    ${MAYBE_RT_LIBRARY}
-    ${MAYBE_COVERAGE_LIBRARIES})
-set(CUSTOMIZER_LIBRARIES
-    ${BOOST_ENGINE_LIBRARIES}
-    ${ZLIB_LIBRARY}
     ${CMAKE_THREAD_LIBS_INIT}
     ${TBB_LIBRARIES}
     ${MAYBE_RT_LIBRARY}
@@ -580,7 +554,6 @@ target_link_libraries(osrm_update ${UPDATER_LIBRARIES} osrm_store)
 target_link_libraries(osrm_contract ${CONTRACTOR_LIBRARIES} osrm_update osrm_store)
 target_link_libraries(osrm_extract ${EXTRACTOR_LIBRARIES} osrm_store)
 target_link_libraries(osrm_partition ${PARTITIONER_LIBRARIES} osrm_store)
-target_link_libraries(osrm_customize ${CUSTOMIZER_LIBRARIES} osrm_update osrm_store)
 target_link_libraries(osrm_store ${STORAGE_LIBRARIES} LibArchive::LibArchive)
 
 add_executable(osrm-components src/tools/components.cpp $<TARGET_OBJECTS:UTIL>)
@@ -607,7 +580,6 @@ endif()
 set_property(TARGET osrm-extract PROPERTY INSTALL_RPATH_USE_LINK_PATH TRUE)
 set_property(TARGET osrm-partition PROPERTY INSTALL_RPATH_USE_LINK_PATH TRUE)
 set_property(TARGET osrm-contract PROPERTY INSTALL_RPATH_USE_LINK_PATH TRUE)
-set_property(TARGET osrm-datastore PROPERTY INSTALL_RPATH_USE_LINK_PATH TRUE)
 set_property(TARGET osrm-routed PROPERTY INSTALL_RPATH_USE_LINK_PATH TRUE)
 
 file(GLOB LibraryGlob include/osrm/*.hpp)
@@ -618,7 +590,6 @@ set(UtilHeader include/util/coordinate.hpp include/util/json_container.hpp inclu
 set(ExtractorHeader include/extractor/extractor.hpp include/storage/io_config.hpp include/extractor/extractor_config.hpp include/extractor/travel_mode.hpp)
 set(PartitionerHeader include/partitioner/partitioner.hpp include/partitioner/partitioner_config.hpp)
 set(ContractorHeader include/contractor/contractor.hpp include/contractor/contractor_config.hpp)
-set(CustomizerHeader include/customizer/customizer_config.hpp)
 set(UpdaterHeader include/updater/updater_config.hpp)
 set(StorageHeader include/storage/storage.hpp include/storage/io_config.hpp include/storage/storage_config.hpp)
 install(FILES ${EngineHeader} DESTINATION include/osrm/engine COMPONENT Development)
@@ -627,7 +598,6 @@ install(FILES ${StorageHeader} DESTINATION include/osrm/storage COMPONENT Develo
 install(FILES ${ExtractorHeader} DESTINATION include/osrm/extractor COMPONENT Development)
 install(FILES ${PartitionerHeader} DESTINATION include/osrm/partitioner COMPONENT Development)
 install(FILES ${ContractorHeader} DESTINATION include/osrm/contractor COMPONENT Development)
-install(FILES ${CustomizerHeader} DESTINATION include/osrm/customizer COMPONENT Development)
 install(FILES ${UpdaterHeader} DESTINATION include/osrm/updater COMPONENT Development)
 install(FILES ${LibraryGlob} DESTINATION include/osrm COMPONENT Development)
 install(FILES ${ParametersGlob} DESTINATION include/osrm/engine/api COMPONENT Development)
@@ -635,15 +605,12 @@ install(FILES ${ApiHeader} DESTINATION include/osrm/engine/api COMPONENT Develop
 
 install(TARGETS osrm-extract DESTINATION bin)
 install(TARGETS osrm-partition DESTINATION bin)
-install(TARGETS osrm-customize DESTINATION bin)
 install(TARGETS osrm-contract DESTINATION bin)
-install(TARGETS osrm-datastore DESTINATION bin)
 install(TARGETS osrm-routed DESTINATION bin)
 
 install(TARGETS osrm DESTINATION lib)
 install(TARGETS osrm_extract DESTINATION lib)
 install(TARGETS osrm_partition DESTINATION lib)
-install(TARGETS osrm_customize DESTINATION lib)
 install(TARGETS osrm_update DESTINATION lib)
 install(TARGETS osrm_contract DESTINATION lib)
 install(TARGETS osrm_store DESTINATION lib)

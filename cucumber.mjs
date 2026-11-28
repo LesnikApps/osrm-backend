@@ -18,7 +18,7 @@ export default function() {
     logsPath:     str(penv.CUCUMBER_LOGS_PATH,     'test/logs'),
     cachePath:    str(penv.CUCUMBER_CACHE_PATH,    'test/cache'),
     buildPath:    str(penv.OSRM_BUILD_DIR,         'build'),
-    loadMethod:   str(penv.OSRM_LOAD_METHOD,       'datastore'),
+    loadMethod:   str(penv.OSRM_LOAD_METHOD,       'mmap'),
     algorithm:    str(penv.OSRM_ALGORITHM,         'ch'),
     port:         int(penv.OSRM_PORT,              5000),
     ip:           str(penv.OSRM_IP,                '127.0.0.1'),
@@ -74,11 +74,8 @@ export default function() {
 
     // algorithms
     ch:  wp({algorithm: 'ch'}),
-    mld: wp({algorithm: 'mld'}),
 
     // data load methods
-    datastore: wp({loadMethod: 'datastore'}),
-    directly:  wp({loadMethod: 'directly'}),
     mmap:      wp({loadMethod: 'mmap'}),
   }
 };

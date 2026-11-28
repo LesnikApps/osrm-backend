@@ -25,7 +25,7 @@ The tools image ships `osrm-extract`, `osrm-contract`, `osrm-partition`
 (optional CH locality experiment) and `osrm-routed`. Use Dudelka's own
 walking Lua profile and the shared `profiles/lib` helpers for regional graph
 builds, not a car profile. The runtime image ships only the router and runtime
-libraries. The Docker build compiles only CH/mmap runtime searches, defaults to
+libraries. All builds now use only CH/mmap runtime searches, default to
 one worker, and rejects other loading modes. Build regional graphs with this same source revision before
 deployment. Keep generated data outside Git.
 

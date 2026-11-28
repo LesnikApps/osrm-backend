@@ -260,7 +260,6 @@ export default class Data {
     const outputs = {
       extract: ['.ebg'],
       partition: ['.partition', '.cells'],
-      customize: ['.mldgr', '.cell_metrics'],
       contract: ['.hsgr'],
     };
     const outputsExist = outputs[what].every(
@@ -292,12 +291,6 @@ export default class Data {
     ]);
   }
 
-  customize() {
-    return this.runAndStamp('customize', this.customizeArgs, [
-      this.osrmCacheFile
-    ]);
-  }
-
   contract() {
     return this.runAndStamp('contract', this.contractArgs, [
       this.osrmCacheFile
@@ -309,9 +302,8 @@ export default class Data {
    */
   runExtractionChain() {
     this.extract();
-    this.partition(); // mld
-    this.customize(); // mld
-    this.contract();  // ch
+    // Partitioning remains opt-in; the ordinary CH path does not need it.
+    this.contract();
   }
 
   reprocess(callback) {
@@ -322,7 +314,7 @@ export default class Data {
 
   // This is called on every "When I X I should Y"
   // On the first call in every scenario it should load the data
-  // into osrm-routed or osrm-datastore
+  // into osrm-routed via mmap
   async reprocessAndLoadData() {
     if (!this.dataLoaded) {
       this.writeOSM();
