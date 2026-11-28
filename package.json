@@ -1,11 +1,10 @@
 {
-  "name": "@project-osrm/osrm",
+  "name": "dudelka-osrm-tests",
   "version": "26.11.0",
-  "private": false,
+  "private": true,
   "type": "module",
-  "description": "The Open Source Routing Machine is a high performance routing engine written in C++ designed to run on OpenStreetMap data.",
+  "description": "Development and HTTP regression tests for the Dudelka OSRM fork.",
   "dependencies": {
-    "@mapbox/node-pre-gyp": "^2.0.3",
     "seedrandom": "^3.0.5"
   },
   "scripts": {
@@ -15,20 +14,18 @@
     "docs": "./scripts/build_api_docs.sh",
     "docs:dev": "vitepress dev docs",
     "regenerate-fbresult": "./scripts/regenerate_fbresult_js.sh --force",
-    "install": "node-pre-gyp install --fallback-to-build=false || ./scripts/node_install.sh",
-    "nodejs-tests": "make -C test/data && ./lib/binding_napi_v8/osrm-datastore test/data/ch/monaco.osrm && node test/nodejs/index.js | tap-spec",
     "prepare": "husky"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/Project-OSRM/osrm-backend.git"
+    "url": "https://github.com/LesnikApps/osrm-backend.git"
   },
   "author": "Project OSRM Team",
   "license": "BSD-2-Clause",
   "bugs": {
-    "url": "https://github.com/Project-OSRM/osrm-backend/issues"
+    "url": "https://github.com/LesnikApps/osrm-backend/issues"
   },
-  "homepage": "https://github.com/Project-OSRM/osrm-backend",
+  "homepage": "https://github.com/LesnikApps/osrm-backend",
   "engines": {
     "node": "^20.17.0 || >=22.9.0"
   },
@@ -42,7 +39,6 @@
     "ansi-escape-sequences": "6.2.4",
     "chalk": "^5.6.2",
     "cheap-ruler": "^4.0.0",
-    "cmake-js": "^8.0.0",
     "command-line-args": "^6.0.2",
     "command-line-usage": "^7.0.4",
     "csv-stringify": "^6.6.0",
@@ -53,7 +49,6 @@
     "husky": "^9.1.7",
     "jsonpath-plus": "^10.4.0",
     "lint-staged": "^17.0.7",
-    "node-addon-api": "^8.5.0",
     "strip-ansi": "^7.1.0",
     "tap-spec": "^2.2.2",
     "tape": "5.10.2",
@@ -62,25 +57,11 @@
     "xml2js": "^0.6.0",
     "xmlbuilder": "15.1.1"
   },
-  "main": "lib/index.js",
-  "binary": {
-    "napi_versions": [
-      8
-    ],
-    "module_name": "node_osrm",
-    "module_path": "./lib/binding_napi_v{napi_build_version}/",
-    "host": "https://github.com",
-    "remote_path": "./Project-OSRM/osrm-backend/releases/download/v{version}/",
-    "package_name": "{module_name}-v{version}-{napi_build_version}-{platform}-{arch}-{configuration}.tar.gz"
-  },
   "lint-staged": {
     "features/**/*.js": [
       "node --check",
       "eslint --fix"
     ]
-  },
-  "publishConfig": {
-    "access": "public"
   },
   "overrides": {
     "vitepress": {

@@ -1,0 +1,28 @@
+name: Dudelka Linux smoke
+
+on:
+  push:
+    branches: [master, 'dudelka/**']
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dudelka-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build tools
+        run: docker build --platform linux/amd64 -f docker/Dockerfile-debian --build-arg BUILD_CONCURRENCY=2 --target tools -t dudelka-osrm:tools .
+      - name: Build runtime
+        run: docker build --platform linux/amd64 -f docker/Dockerfile-debian --build-arg BUILD_CONCURRENCY=2 --target runtime -t dudelka-osrm:runtime .
+      - name: Check HTTP and image contents
+        run: python3 scripts/dudelka-smoke.py

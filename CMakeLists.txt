@@ -32,8 +32,6 @@ option(ENABLE_COVERAGE "Build with coverage instrumentalisation" OFF)
 option(ENABLE_DEBUG_LOGGING "Use debug logging in release mode" OFF)
 option(ENABLE_FUZZING "Fuzz testing using LLVM's libFuzzer" OFF)
 option(ENABLE_LTO "Use Link Time Optimisation" ON)
-option(ENABLE_NODE_BINDINGS "Build NodeJs bindings" OFF)
-option(ENABLE_PYTHON_BINDINGS "Build Python bindings" OFF)
 option(ENABLE_SANITIZER "Use memory sanitizer for Debug build" OFF)
 
 if(BUILD_AS_SUBPROJECT)
@@ -516,8 +514,7 @@ if(ENABLE_CCACHE AND (CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR CMAKE_CXX_COMPILE
   endif()
 endif()
 
-# Link to zlib explicitly so osrm binaries play well with other binaries
-# (e.g. nodejs) that expect the same zlib ABI.
+# Link to zlib explicitly to preserve a consistent ABI.
 find_package(ZLIB REQUIRED)
 add_dependency_includes(${ZLIB_INCLUDE_DIRS})
 set(ZLIB_LIBRARY ${ZLIB_LIBRARIES})
@@ -775,14 +772,6 @@ if(OSRM_BUILD_BENCHMARKS)
   add_subdirectory(src/benchmarks)
 endif()
 
-if(ENABLE_NODE_BINDINGS)
-  add_subdirectory(src/nodejs)
-endif()
-
-if(ENABLE_PYTHON_BINDINGS)
-  add_subdirectory(src/python)
-endif()
-
 if(ENABLE_FUZZING)
   # Requires libosrm being built with sanitizers; make configurable and default to ubsan
   set(FUZZ_SANITIZER "undefined" CACHE STRING "Sanitizer to be used for Fuzz testing")
@@ -803,10 +792,6 @@ file(GLOB_RECURSE headers_to_check
   ${PROJECT_BINARY_DIR}/*.hpp
   ${PROJECT_SOURCE_DIR}/include/*.hpp)
 foreach(header ${headers_to_check})
-  if("${header}" MATCHES ".*/include/nodejs/.*")
-    # we do not check NodeJS bindings headers
-    continue()
-  endif()
   get_filename_component(filename ${header} NAME_WE)
   set(filename "${check_headers_dir}/${filename}.cpp")
   if(NOT EXISTS ${filename})

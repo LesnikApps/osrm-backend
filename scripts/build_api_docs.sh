@@ -15,11 +15,7 @@ DOCS_BASE="${1:-/}"
 # Clean up previous version
 rm -rf build/docs
 
-# Extract JSDoc comments from C++ and generate API docs
-# (replaces --polyglot flag removed in documentation.js v14)
 mkdir -p build/docs
-node scripts/extract_cpp_jsdoc.js src/nodejs/node_osrm.cpp > build/docs/jsdoc-extract.js
-npx documentation build build/docs/jsdoc-extract.js --markdown-toc=false -f md -o docs/nodejs/api.md
 
 # Build static site with VitePress
 DOCS_BASE="${DOCS_BASE}" npx vitepress build docs
