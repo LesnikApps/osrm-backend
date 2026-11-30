@@ -183,6 +183,13 @@ class Server : public std::enable_shared_from_this<Server>
     {
         if (!ec)
         {
+            boost::beast::error_code option_ec;
+            (void)socket.set_option(boost::asio::ip::tcp::no_delay(true), option_ec);
+            if (option_ec)
+            {
+                util::Log(logWARNING) << "Failed to set TCP_NODELAY: " << option_ec.message();
+            }
+
             // Create the connection and start it
             auto connection = std::make_shared<Connection>(std::move(socket),
                                                            request_handler,
