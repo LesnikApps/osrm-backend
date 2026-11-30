@@ -426,10 +426,8 @@ inline auto make_maneuver_overrides_views(const SharedDataIndex &index, const st
 
 inline auto make_filtered_graph_view(const SharedDataIndex &index,
                                      const std::string &name,
-                                     const std::size_t exclude_index)
+                                     const util::vector_view<bool> edge_filter)
 {
-    auto exclude_prefix = name + "/exclude/" + std::to_string(exclude_index);
-    auto edge_filter = make_vector_view<bool>(index, exclude_prefix + "/edge_filter");
     auto node_list = make_vector_view<contractor::QueryGraphView::NodeArrayEntry>(
         index, name + "/contracted_graph/node_array");
     auto edge_list = make_vector_view<contractor::QueryGraphView::EdgeArrayEntry>(

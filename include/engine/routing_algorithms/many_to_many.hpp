@@ -23,7 +23,7 @@ struct NodeBucket
     EdgeDuration duration;
     EdgeDistance distance;
     //! How much of @c weight is the walk into an open area rather than travel through the
-    //! graph; see ManyToManyHeapData::approach, which this is copied from.
+    //! graph, copied from the heap.
     EdgeWeight approach;
 
     NodeBucket(NodeID middle_node,
@@ -82,6 +82,15 @@ struct NodeBucket
     };
 };
 } // namespace
+
+using CHGraphFacade = datafacade::ContiguousInternalMemoryAlgorithmDataFacade<ch::Algorithm>;
+
+std::pair<std::vector<EdgeDuration>, std::vector<EdgeDistance>>
+manyToManySearch(const CHGraphFacade &facade,
+                 const std::vector<PhantomNodeCandidates> &candidates_list,
+                 const std::vector<std::size_t> &source_indices,
+                 const std::vector<std::size_t> &target_indices,
+                 bool calculate_distance);
 
 template <typename Algorithm>
 std::pair<std::vector<EdgeDuration>, std::vector<EdgeDistance>>

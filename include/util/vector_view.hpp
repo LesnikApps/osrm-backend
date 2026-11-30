@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <compare>
 #include <iterator>
+#include <limits>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -256,6 +257,23 @@ template <> class vector_view<bool>
     std::size_t size() const { return m_size; }
 
     bool empty() const { return 0 == size(); }
+
+    const Word *data() const { return m_ptr; }
+
+    bool all() const
+    {
+        constexpr auto all_bits = std::numeric_limits<Word>::max();
+        const auto full_words = m_size / WORD_BITS;
+        for (std::size_t word = 0; word < full_words; ++word)
+        {
+            if (m_ptr[word] != all_bits)
+                return false;
+        }
+
+        const auto tail_bits = m_size % WORD_BITS;
+        const auto tail_mask = (Word{1} << tail_bits) - 1;
+        return tail_bits == 0 || (m_ptr[full_words] & tail_mask) == tail_mask;
+    }
 
     bool operator[](const std::size_t index) const { return at(index); }
 

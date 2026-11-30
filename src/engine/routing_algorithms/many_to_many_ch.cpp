@@ -1,16 +1,55 @@
 #include "engine/routing_algorithms/many_to_many.hpp"
 #include "engine/routing_algorithms/routing_base_ch.hpp"
 
-#include <boost/assert.hpp>
+#include <algorithm>
+#include <cstddef>
 #include <ranges>
-
+#include <tuple>
+#include <utility>
 #include <vector>
+
+#include <boost/assert.hpp>
 
 namespace osrm::engine::routing_algorithms
 {
-
 namespace ch
 {
+namespace
+{
+struct DurationData
+{
+    EdgeDuration duration;
+    // The walk into an open area is carried unchanged from PhantomNode::approach_weight.
+    EdgeWeight approach;
+};
+
+struct DistanceData : DurationData
+{
+    EdgeDistance distance;
+
+    DistanceData(NodeID, EdgeDuration duration, EdgeDistance distance, EdgeWeight approach)
+        : DurationData{duration, approach}, distance(distance)
+    {
+    }
+};
+
+using DurationHeap =
+    util::QueryHeap<NodeID, NodeID, EdgeWeight, DurationData, util::FlatMapStorage<NodeID, int>>;
+
+struct TableHeap : DurationHeap
+{
+    using DurationHeap::DurationHeap;
+    using DurationHeap::Insert;
+
+    void Insert(NodeID node, EdgeWeight weight, const DistanceData &data)
+    {
+        DurationHeap::Insert(node, weight, data);
+        distances.push_back(data.distance);
+    }
+
+    // Indexed by insertion order, regardless of the order in which the heap settles nodes.
+    std::vector<EdgeDistance> distances;
+};
 
 struct Bucket
 {
@@ -18,218 +57,207 @@ struct Bucket
     unsigned column_index;
     EdgeWeight weight;
     EdgeDuration duration;
-    EdgeDistance distance;
     EdgeWeight approach;
 };
 
-// The test is on weight minus approach, not on weight. A source and a target on one
-// edge-based node with the target the earlier of the two need a loop to get from one to
-// the other, and the graph part of the weight going negative is what says so. The walk
-// into an open area is charged at both ends and is not travel, so it lifts the sum back
-// above zero and hides the case. The cell then comes out short by the stretch between
-// them. weight is the whole weight, walk included, which is what the cell reports;
-// approach is how much of it is the walk.
-inline bool addLoopWeight(const DataFacade<ch::Algorithm> &facade,
-                          const NodeID node,
-                          EdgeWeight &weight,
-                          const EdgeWeight approach,
-                          EdgeDuration &duration,
-                          EdgeDistance &distance)
-{ // Special case for CH when contractor creates a loop edge node->node
-    BOOST_ASSERT(weight - approach < EdgeWeight{0});
+struct DistanceBucket : Bucket
+{
+    EdgeDistance distance;
+};
 
-    const auto loop_weight = ch::getLoopMetric<EdgeWeight>(facade, node);
-    if (std::get<0>(loop_weight) != INVALID_EDGE_WEIGHT)
+template <bool CALCULATE_DISTANCE>
+using TableBucket = std::conditional_t<CALCULATE_DISTANCE, DistanceBucket, Bucket>;
+
+struct LoopMetrics
+{
+    EdgeWeight weight = INVALID_EDGE_WEIGHT;
+    EdgeDuration duration = INVALID_EDGE_DURATION;
+    EdgeID duration_edge = SPECIAL_EDGEID;
+};
+
+template <bool CALCULATE_DISTANCE>
+LoopMetrics getLoopMetrics(const CHGraphFacade &facade, NodeID node)
+{
+    LoopMetrics loop;
+    for (const auto edge : facade.GetAdjacentEdgeRange(node))
     {
-        const auto new_weight_with_loop = weight + std::get<0>(loop_weight);
-        if (new_weight_with_loop - approach >= EdgeWeight{0})
+        if (facade.GetTarget(edge) != node)
+            continue;
+
+        const auto &data = facade.GetEdgeData(edge);
+        if (!data.forward)
+            continue;
+
+        loop.weight = std::min(loop.weight, data.weight);
+        const auto duration = to_alias<EdgeDuration>(data.duration);
+        if (duration < loop.duration)
         {
-            weight = new_weight_with_loop;
-            auto result = ch::getLoopMetric<EdgeDuration>(facade, node);
-            duration += std::get<0>(result);
-            distance += std::get<1>(result);
-            return true;
+            loop.duration = duration;
+            if constexpr (CALCULATE_DISTANCE)
+                loop.duration_edge = edge;
         }
     }
-
-    // No loop found or adjusted weight is negative
-    return false;
+    return loop;
 }
 
-template <bool DIRECTION>
-void relaxOutgoingEdges(
-    const DataFacade<Algorithm> &facade,
-    const typename SearchEngineData<Algorithm>::ManyToManyQueryHeap::HeapNode &heapNode,
-    SearchEngineData<Algorithm>::ManyToManyQueryHeap &query_heap,
-    const PhantomNodeCandidates &)
+template <bool DIRECTION, bool CALCULATE_DISTANCE>
+void relaxOutgoingEdges(const CHGraphFacade &facade,
+                        const TableHeap::HeapNode heap_node,
+                        const std::size_t storage_index,
+                        TableHeap &query_heap)
 {
-    if (stallAtNode<DIRECTION>(facade, heapNode, query_heap))
-    {
+    if (stallAtNode<DIRECTION>(facade, heap_node, query_heap))
         return;
-    }
 
-    for (auto edge : facade.GetAdjacentEdgeRange(heapNode.node))
+    for (const auto edge : facade.GetAdjacentEdgeRange(heap_node.node))
     {
         const auto &data = facade.GetEdgeData(edge);
-        if (DIRECTION == FORWARD_DIRECTION ? data.forward : data.backward)
+        if (!(DIRECTION == FORWARD_DIRECTION ? data.forward : data.backward))
+            continue;
+
+        const NodeID to = facade.GetTarget(edge);
+        BOOST_ASSERT_MSG(data.weight > EdgeWeight{0}, "edge_weight invalid");
+        const auto to_weight = heap_node.weight + data.weight;
+        const auto to_duration = heap_node.data.duration + to_alias<EdgeDuration>(data.duration);
+        auto *next = query_heap.GetHeapNodeIfWasInserted(to);
+        if (next && std::tie(next->weight, next->data.duration) <= std::tie(to_weight, to_duration))
+            continue;
+
+        const DurationData next_data{to_duration, heap_node.data.approach};
+        if (next)
         {
-            const NodeID to = facade.GetTarget(edge);
-            const auto edge_weight = data.weight;
-
-            const auto edge_duration = data.duration;
-            const auto edge_distance = data.distance;
-
-            BOOST_ASSERT_MSG(edge_weight > EdgeWeight{0}, "edge_weight invalid");
-            const auto to_weight = heapNode.weight + edge_weight;
-            const auto to_duration = heapNode.data.duration + to_alias<EdgeDuration>(edge_duration);
-            const auto to_distance = heapNode.data.distance + edge_distance;
-
-            const auto toHeapNode = query_heap.GetHeapNodeIfWasInserted(to);
-            // New Node discovered -> Add to Heap + Node Info Storage
-            if (!toHeapNode)
-            {
-                query_heap.Insert(
-                    to,
-                    to_weight,
-                    {heapNode.node, to_duration, to_distance, heapNode.data.approach});
-            }
-            // Found a shorter Path -> Update weight and set new parent
-            else if (std::tie(to_weight, to_duration) <
-                     std::tie(toHeapNode->weight, toHeapNode->data.duration))
-            {
-                toHeapNode->data = {
-                    heapNode.node, to_duration, to_distance, heapNode.data.approach};
-                toHeapNode->weight = to_weight;
-                query_heap.DecreaseKey(*toHeapNode);
-            }
+            if constexpr (CALCULATE_DISTANCE)
+                query_heap.distances[query_heap.getStorageIndex(*next)] =
+                    query_heap.distances[storage_index] + data.distance;
+            next->data = next_data;
+            next->weight = to_weight;
+            query_heap.DecreaseKey(*next);
+        }
+        else
+        {
+            if constexpr (CALCULATE_DISTANCE)
+                query_heap.distances.push_back(query_heap.distances[storage_index] + data.distance);
+            query_heap.Insert(to, to_weight, next_data);
         }
     }
 }
 
-void forwardRoutingStep(const DataFacade<Algorithm> &facade,
-                        const std::size_t row_index,
-                        const std::size_t number_of_targets,
-                        SearchEngineData<Algorithm>::ManyToManyQueryHeap &query_heap,
-                        const std::vector<Bucket> &search_space_with_buckets,
-                        std::vector<EdgeWeight> &weights_table,
-                        std::vector<EdgeDuration> &durations_table,
-                        std::vector<EdgeDistance> &distances_table,
-                        const PhantomNodeCandidates &candidates)
+template <bool CALCULATE_DISTANCE>
+void forwardRoutingStep(
+    const CHGraphFacade &facade,
+    const std::size_t row_offset,
+    TableHeap &query_heap,
+    const std::vector<TableBucket<CALCULATE_DISTANCE>> &search_space_with_buckets,
+    std::vector<EdgeWeight> &weights_table,
+    std::vector<EdgeDuration> &durations_table,
+    std::vector<EdgeDistance> &distances_table)
 {
-    // Take a copy of the extracted node because otherwise could be modified later if toHeapNode is
-    // the same
-    const auto heapNode = query_heap.DeleteMinGetHeapNode();
+    const auto &heap_node = query_heap.DeleteMinGetHeapNode();
+    const auto storage_index = query_heap.getStorageIndex(heap_node);
 
-    // Check if each encountered node has an entry
     const auto buckets = std::ranges::equal_range(
-        search_space_with_buckets, heapNode.node, std::ranges::less{}, &Bucket::middle_node);
-    for (const auto &current_bucket : buckets)
+        search_space_with_buckets, heap_node.node, std::ranges::less{}, &Bucket::middle_node);
+    for (const auto &bucket : buckets)
     {
-        // Get target id from bucket entry
-        const auto column_index = current_bucket.column_index;
-        const auto target_weight = current_bucket.weight;
-        const auto target_duration = current_bucket.duration;
-        const auto target_distance = current_bucket.distance;
+        const auto entry = row_offset + bucket.column_index;
+        auto &current_weight = weights_table[entry];
+        auto &current_duration = durations_table[entry];
+        auto new_weight = heap_node.weight + bucket.weight;
+        const auto new_duration = heap_node.data.duration + bucket.duration;
 
-        auto &current_weight = weights_table[row_index * number_of_targets + column_index];
-
-        EdgeDistance nulldistance = {0};
-
-        auto &current_duration = durations_table[row_index * number_of_targets + column_index];
-        auto &current_distance =
-            distances_table.empty() ? nulldistance
-                                    : distances_table[row_index * number_of_targets + column_index];
-
-        // Check if new weight is better
-        auto new_weight = heapNode.weight + target_weight;
-        auto new_duration = heapNode.data.duration + target_duration;
-        auto new_distance = heapNode.data.distance + target_distance;
-
-        const auto approach = heapNode.data.approach + current_bucket.approach;
-
+        // A downstream source on the same edge-based node needs a loop. Subtract the
+        // walks into open areas to test the graph weight independently of those walks.
+        const auto approach = heap_node.data.approach + bucket.approach;
         if (new_weight - approach < EdgeWeight{0})
         {
-            if (addLoopWeight(
-                    facade, heapNode.node, new_weight, approach, new_duration, new_distance))
+            const auto loop = getLoopMetrics<CALCULATE_DISTANCE>(facade, heap_node.node);
+            if (loop.weight == INVALID_EDGE_WEIGHT)
+                continue;
+            new_weight += loop.weight;
+            if (new_weight - approach < EdgeWeight{0})
+                continue;
+
+            current_weight = std::min(current_weight, new_weight);
+            current_duration = std::min(current_duration, new_duration + loop.duration);
+            if constexpr (CALCULATE_DISTANCE)
             {
-                current_weight = std::min(current_weight, new_weight);
-                current_duration = std::min(current_duration, new_duration);
-                current_distance = std::min(current_distance, new_distance);
+                const auto loop_distance = loop.duration_edge == SPECIAL_EDGEID
+                                               ? MAXIMAL_EDGE_DISTANCE
+                                               : facade.GetEdgeData(loop.duration_edge).distance;
+                auto &current_distance = distances_table[entry];
+                current_distance =
+                    std::min(current_distance,
+                             query_heap.distances[storage_index] + bucket.distance + loop_distance);
             }
         }
         else if (std::tie(new_weight, new_duration) < std::tie(current_weight, current_duration))
         {
             current_weight = new_weight;
             current_duration = new_duration;
-            current_distance = new_distance;
+            if constexpr (CALCULATE_DISTANCE)
+                distances_table[entry] = query_heap.distances[storage_index] + bucket.distance;
         }
     }
 
-    relaxOutgoingEdges<FORWARD_DIRECTION>(facade, heapNode, query_heap, candidates);
+    relaxOutgoingEdges<FORWARD_DIRECTION, CALCULATE_DISTANCE>(
+        facade, heap_node, storage_index, query_heap);
 }
 
-void backwardRoutingStep(const DataFacade<Algorithm> &facade,
+template <bool CALCULATE_DISTANCE>
+void backwardRoutingStep(const CHGraphFacade &facade,
                          const unsigned column_index,
-                         SearchEngineData<Algorithm>::ManyToManyQueryHeap &query_heap,
-                         std::vector<Bucket> &search_space_with_buckets,
-                         const PhantomNodeCandidates &candidates)
+                         TableHeap &query_heap,
+                         std::vector<TableBucket<CALCULATE_DISTANCE>> &search_space_with_buckets)
 {
-    // Take a copy (no ref &) of the extracted node because otherwise could be modified later if
-    // toHeapNode is the same
-    const auto heapNode = query_heap.DeleteMinGetHeapNode();
+    const auto &heap_node = query_heap.DeleteMinGetHeapNode();
+    const auto storage_index = query_heap.getStorageIndex(heap_node);
 
-    // Store settled nodes in search space bucket
-    search_space_with_buckets.emplace_back(heapNode.node,
-                                           column_index,
-                                           heapNode.weight,
-                                           heapNode.data.duration,
-                                           heapNode.data.distance,
-                                           heapNode.data.approach);
+    const Bucket bucket{heap_node.node,
+                        column_index,
+                        heap_node.weight,
+                        heap_node.data.duration,
+                        heap_node.data.approach};
+    if constexpr (CALCULATE_DISTANCE)
+        search_space_with_buckets.emplace_back(bucket, query_heap.distances[storage_index]);
+    else
+        search_space_with_buckets.push_back(bucket);
 
-    relaxOutgoingEdges<REVERSE_DIRECTION>(facade, heapNode, query_heap, candidates);
+    relaxOutgoingEdges<REVERSE_DIRECTION, CALCULATE_DISTANCE>(
+        facade, heap_node, storage_index, query_heap);
 }
 
-} // namespace ch
-
-template <>
+template <bool CALCULATE_DISTANCE>
 std::pair<std::vector<EdgeDuration>, std::vector<EdgeDistance>>
-manyToManySearch(SearchEngineData<ch::Algorithm> &engine_working_data,
-                 const DataFacade<ch::Algorithm> &facade,
-                 const std::vector<PhantomNodeCandidates> &candidates_list,
-                 const std::vector<std::size_t> &source_indices,
-                 const std::vector<std::size_t> &target_indices,
-                 const bool calculate_distance)
+searchTable(const CHGraphFacade &facade,
+            const std::vector<PhantomNodeCandidates> &candidates_list,
+            const std::vector<std::size_t> &source_indices,
+            const std::vector<std::size_t> &target_indices,
+            TableHeap &query_heap)
 {
-    const auto number_of_sources = source_indices.size();
     const auto number_of_targets = target_indices.size();
-    const auto number_of_entries = number_of_sources * number_of_targets;
+    const auto number_of_entries = source_indices.size() * number_of_targets;
 
     std::vector<EdgeWeight> weights_table(number_of_entries, INVALID_EDGE_WEIGHT);
     std::vector<EdgeDuration> durations_table(number_of_entries, MAXIMAL_EDGE_DURATION);
-    std::vector<EdgeDistance> distances_table(calculate_distance ? number_of_entries : 0,
+    std::vector<EdgeDistance> distances_table(CALCULATE_DISTANCE ? number_of_entries : 0,
                                               MAXIMAL_EDGE_DISTANCE);
-    std::vector<ch::Bucket> search_space_with_buckets;
+    std::vector<TableBucket<CALCULATE_DISTANCE>> search_space_with_buckets;
 
-    // Populate buckets with paths from all accessible nodes to destinations via backward searches
-    for (std::uint32_t column_index = 0; column_index < target_indices.size(); ++column_index)
+    // Populate buckets with paths from all accessible nodes to destinations via backward searches.
+    for (unsigned column_index = 0; column_index < number_of_targets; ++column_index)
     {
-        const auto index = target_indices[column_index];
-        const auto &target_candidates = candidates_list[index];
-
-        engine_working_data.InitializeOrClearManyToManyThreadLocalStorage(
-            facade.GetNumberOfNodes());
-        auto &query_heap = *(engine_working_data.many_to_many_heap);
-        insertTargetInHeap(query_heap, target_candidates);
-
-        // Explore search space
+        query_heap.Clear();
+        if constexpr (CALCULATE_DISTANCE)
+            query_heap.distances.clear();
+        insertTargetInHeap<CALCULATE_DISTANCE>(query_heap,
+                                               candidates_list[target_indices[column_index]]);
         while (!query_heap.Empty())
         {
-            backwardRoutingStep(
-                facade, column_index, query_heap, search_space_with_buckets, target_candidates);
+            backwardRoutingStep<CALCULATE_DISTANCE>(
+                facade, column_index, query_heap, search_space_with_buckets);
         }
     }
 
-    // Order lookup buckets
     std::ranges::sort(search_space_with_buckets,
                       [](const auto &a, const auto &b)
                       {
@@ -237,34 +265,43 @@ manyToManySearch(SearchEngineData<ch::Algorithm> &engine_working_data,
                                  std::tie(b.middle_node, b.column_index);
                       });
 
-    // Find shortest paths from sources to all accessible nodes
-    for (std::uint32_t row_index = 0; row_index < source_indices.size(); ++row_index)
+    for (std::size_t row_index = 0; row_index < source_indices.size(); ++row_index)
     {
-        const auto source_index = source_indices[row_index];
-        const auto &source_candidates = candidates_list[source_index];
-
-        // Clear heap and insert source nodes
-        engine_working_data.InitializeOrClearManyToManyThreadLocalStorage(
-            facade.GetNumberOfNodes());
-        auto &query_heap = *(engine_working_data.many_to_many_heap);
-        insertSourceInHeap(query_heap, source_candidates);
-
-        // Explore search space
+        query_heap.Clear();
+        if constexpr (CALCULATE_DISTANCE)
+            query_heap.distances.clear();
+        insertSourceInHeap<CALCULATE_DISTANCE>(query_heap,
+                                               candidates_list[source_indices[row_index]]);
+        const auto row_offset = row_index * number_of_targets;
         while (!query_heap.Empty())
         {
-            forwardRoutingStep(facade,
-                               row_index,
-                               number_of_targets,
-                               query_heap,
-                               search_space_with_buckets,
-                               weights_table,
-                               durations_table,
-                               distances_table,
-                               source_candidates);
+            forwardRoutingStep<CALCULATE_DISTANCE>(facade,
+                                                   row_offset,
+                                                   query_heap,
+                                                   search_space_with_buckets,
+                                                   weights_table,
+                                                   durations_table,
+                                                   distances_table);
         }
     }
 
-    return std::make_pair(std::move(durations_table), std::move(distances_table));
+    return {std::move(durations_table), std::move(distances_table)};
+}
+} // namespace
+} // namespace ch
+
+std::pair<std::vector<EdgeDuration>, std::vector<EdgeDistance>>
+manyToManySearch(const CHGraphFacade &facade,
+                 const std::vector<PhantomNodeCandidates> &candidates_list,
+                 const std::vector<std::size_t> &source_indices,
+                 const std::vector<std::size_t> &target_indices,
+                 const bool calculate_distance)
+{
+    static thread_local ch::TableHeap heap(facade.GetNumberOfNodes());
+    if (calculate_distance)
+        return ch::searchTable<true>(facade, candidates_list, source_indices, target_indices, heap);
+
+    return ch::searchTable<false>(facade, candidates_list, source_indices, target_indices, heap);
 }
 
 } // namespace osrm::engine::routing_algorithms

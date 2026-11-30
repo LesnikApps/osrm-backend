@@ -103,6 +103,21 @@ off in the standard image pending a production-equivalent comparison.
 
 ## Verification
 
+Run `osrm-contract --check-weight-duration region.osrm` to inspect an existing
+CH graph. The command reads the stored metrics and reports raw weight/duration
+mismatch counts and totals separately for original edges and shortcuts.
+
+Use `scripts/ch_benchmark.py` on Linux to compare CH mmap binaries on one
+unchanged regional dataset. Pass the baseline and successive binaries in build
+order. The script records CPU time, peak RSS, anonymous and file-backed PSS,
+and p50/p95 latency for duration tables, distance tables, Trip, Route, and a
+mixed workload. It also checks HTTP response bodies across the builds.
+
+```sh
+python3 scripts/ch_benchmark.py region.osrm ./baseline/osrm-routed ./build/osrm-routed \
+    --center 60.60 56.84 --rounds 3 --requests 40
+```
+
 The smoke script builds a small walking graph, checks the real HTTP contract
 and confirms that the runtime image does not ship preprocessing binaries.
 Use the preserved upstream test suite when changing core algorithms, and test

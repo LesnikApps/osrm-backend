@@ -82,6 +82,10 @@ def run_smoke(tools, runtime):
         assert not (Path(tmp) / "tiny.osrm.cells").exists()
         docker("run", "--rm", "-v", mount, tools, "osrm-contract",
                "-t", "1", "/data/tiny.osrm")
+        metric_report = docker("run", "--rm", "-v", mount + ":ro", tools,
+                               "osrm-contract", "--check-weight-duration", "/data/tiny.osrm")
+        for edge_type in ("Original edges", "Shortcuts"):
+            assert edge_type + " with unequal weight and duration:" in metric_report
         # Deliberately invalid unused MLD/partition shards must not be opened by CH.
         for suffix in ("cells", "partition", "mldgr", "cell_metrics"):
             (Path(tmp) / ("tiny.osrm." + suffix)).write_bytes(b"unused")
@@ -132,6 +136,12 @@ def run_smoke(tools, runtime):
             table = request(base, "table", coords, sources=0, destinations=1,
                             annotations="duration", skip_waypoints="true")
             assert table["durations"][0][0] > 0
+            area_table_points = "3.005,45.004;3.011,45.004;3.000,45.000"
+            both = request(base, "table", area_table_points, annotations="duration,distance")
+            duration = request(base, "table", area_table_points, annotations="duration")
+            distance = request(base, "table", area_table_points, annotations="distance")
+            assert both["durations"] == duration["durations"]
+            assert both["distances"] == distance["distances"]
             trip = request(base, "trip", "3.000,45.000;3.001,45.001;3.003,45.000",
                            roundtrip="false", source="first", destination="last",
                            geometries="polyline", steps="false")

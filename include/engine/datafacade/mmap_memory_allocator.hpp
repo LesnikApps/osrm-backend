@@ -24,6 +24,7 @@ class MMapMemoryAllocator final : public ContiguousBlockAllocator
 
     // interface to give access to the datafacades
     const storage::SharedDataIndex &GetIndex() override final;
+    void releaseReadOnlyPages(const void *data, std::size_t size) override final;
 
   private:
     storage::SharedDataIndex index;

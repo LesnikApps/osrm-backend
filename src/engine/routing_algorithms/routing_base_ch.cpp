@@ -65,23 +65,18 @@ void retrievePackedPathFromSingleHeap(const SearchEngineData<Algorithm>::QueryHe
 // && source_phantom.GetForwardWeightPlusOffset() > target_phantom.GetForwardWeightPlusOffset())
 // requires
 // a force step, if the heaps have been initialized with positive offsets.
-void search(SearchEngineData<Algorithm> & /*engine_working_data*/,
-            const DataFacade<Algorithm> &facade,
+void search(const DataFacade<Algorithm> &facade,
             SearchEngineData<Algorithm>::QueryHeap &forward_heap,
             SearchEngineData<Algorithm>::QueryHeap &reverse_heap,
             EdgeWeight &weight,
             std::vector<NodeID> &packed_leg,
-            const std::vector<NodeID> &force_step_nodes,
-            const EdgeWeight weight_upper_bound)
+            const std::vector<NodeID> &force_step_nodes)
 {
+    weight = INVALID_EDGE_WEIGHT;
     if (forward_heap.Empty() || reverse_heap.Empty())
-    {
-        weight = INVALID_EDGE_WEIGHT;
         return;
-    }
 
     NodeID middle = SPECIAL_NODEID;
-    weight = weight_upper_bound;
 
     // get offset to account for offsets on phantom nodes on compressed edges
     const auto min_edge_offset = std::min<EdgeWeight>({0}, forward_heap.MinKey());
@@ -118,7 +113,7 @@ void search(SearchEngineData<Algorithm> & /*engine_working_data*/,
                         << weight;
 
     // No path found for both target nodes?
-    if (weight_upper_bound <= weight || SPECIAL_NODEID == middle)
+    if (weight == INVALID_EDGE_WEIGHT || SPECIAL_NODEID == middle)
     {
         weight = INVALID_EDGE_WEIGHT;
         return;
@@ -151,47 +146,4 @@ void search(SearchEngineData<Algorithm> & /*engine_working_data*/,
 #endif
 }
 
-// Requires the heaps for be empty
-// If heaps should be adjusted to be initialized outside of this function,
-// the addition of force_step parameters might be required
-double getNetworkDistance(SearchEngineData<Algorithm> &engine_working_data,
-                          const DataFacade<Algorithm> &facade,
-                          SearchEngineData<Algorithm>::QueryHeap &forward_heap,
-                          SearchEngineData<Algorithm>::QueryHeap &reverse_heap,
-                          const PhantomNode &source_phantom,
-                          const PhantomNode &target_phantom,
-                          EdgeWeight weight_upper_bound)
-{
-    forward_heap.Clear();
-    reverse_heap.Clear();
-
-    PhantomEndpoints endpoints{source_phantom, target_phantom};
-    insertNodesInHeaps(forward_heap, reverse_heap, endpoints);
-
-    EdgeWeight weight = INVALID_EDGE_WEIGHT;
-    std::vector<NodeID> packed_path;
-    search(engine_working_data,
-           facade,
-           forward_heap,
-           reverse_heap,
-           weight,
-           packed_path,
-           {},
-           endpoints,
-           weight_upper_bound);
-
-    if (weight == INVALID_EDGE_WEIGHT)
-    {
-        return std::numeric_limits<double>::max();
-    }
-
-    std::vector<PathData> unpacked_path;
-    unpackPath(facade,
-               packed_path.begin(),
-               packed_path.end(),
-               {source_phantom, target_phantom},
-               unpacked_path);
-
-    return getPathDistance(facade, unpacked_path, source_phantom, target_phantom);
-}
 } // namespace osrm::engine::routing_algorithms::ch

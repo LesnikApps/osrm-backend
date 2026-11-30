@@ -125,54 +125,69 @@ void insertNodesInHeaps(Heap &forward_heap,
     }
 }
 
-template <typename ManyToManyQueryHeap>
+template <bool CALCULATE_DISTANCE, typename Heap>
+void insertManyToManyPhantom(Heap &heap,
+                             NodeID node,
+                             EdgeWeight weight,
+                             EdgeDuration duration,
+                             const PhantomNode &phantom,
+                             EdgeDistance (PhantomNode::*get_distance)() const)
+{
+    if constexpr (CALCULATE_DISTANCE)
+        heap.Insert(
+            node, weight, {node, duration, (phantom.*get_distance)(), phantom.approach_weight});
+    else
+        heap.Insert(node, weight, {duration, phantom.approach_weight});
+}
+
+template <bool CALCULATE_DISTANCE = true, typename ManyToManyQueryHeap>
 void insertSourceInHeap(ManyToManyQueryHeap &heap, const PhantomNodeCandidates &source_candidates)
 {
     for (const auto &phantom_node : source_candidates)
     {
         if (phantom_node.IsValidForwardSource())
         {
-            heap.Insert(phantom_node.forward_segment_id.id,
-                        phantom_node.GetForwardWeightAsSource(),
-                        {phantom_node.forward_segment_id.id,
-                         phantom_node.GetForwardDurationAsSource(),
-                         phantom_node.GetForwardDistanceAsSource(),
-                         phantom_node.approach_weight});
+            insertManyToManyPhantom<CALCULATE_DISTANCE>(heap,
+                                                        phantom_node.forward_segment_id.id,
+                                                        phantom_node.GetForwardWeightAsSource(),
+                                                        phantom_node.GetForwardDurationAsSource(),
+                                                        phantom_node,
+                                                        &PhantomNode::GetForwardDistanceAsSource);
         }
         if (phantom_node.IsValidReverseSource())
         {
-            heap.Insert(phantom_node.reverse_segment_id.id,
-                        phantom_node.GetReverseWeightAsSource(),
-                        {phantom_node.reverse_segment_id.id,
-                         phantom_node.GetReverseDurationAsSource(),
-                         phantom_node.GetReverseDistanceAsSource(),
-                         phantom_node.approach_weight});
+            insertManyToManyPhantom<CALCULATE_DISTANCE>(heap,
+                                                        phantom_node.reverse_segment_id.id,
+                                                        phantom_node.GetReverseWeightAsSource(),
+                                                        phantom_node.GetReverseDurationAsSource(),
+                                                        phantom_node,
+                                                        &PhantomNode::GetReverseDistanceAsSource);
         }
     }
 }
 
-template <typename ManyToManyQueryHeap>
+template <bool CALCULATE_DISTANCE = true, typename ManyToManyQueryHeap>
 void insertTargetInHeap(ManyToManyQueryHeap &heap, const PhantomNodeCandidates &target_candidates)
 {
     for (const auto &phantom_node : target_candidates)
     {
         if (phantom_node.IsValidForwardTarget())
         {
-            heap.Insert(phantom_node.forward_segment_id.id,
-                        phantom_node.GetForwardWeightAsTarget(),
-                        {phantom_node.forward_segment_id.id,
-                         phantom_node.GetForwardDurationAsTarget(),
-                         phantom_node.GetForwardDistanceAsTarget(),
-                         phantom_node.approach_weight});
+            insertManyToManyPhantom<CALCULATE_DISTANCE>(heap,
+                                                        phantom_node.forward_segment_id.id,
+                                                        phantom_node.GetForwardWeightAsTarget(),
+                                                        phantom_node.GetForwardDurationAsTarget(),
+                                                        phantom_node,
+                                                        &PhantomNode::GetForwardDistanceAsTarget);
         }
         if (phantom_node.IsValidReverseTarget())
         {
-            heap.Insert(phantom_node.reverse_segment_id.id,
-                        phantom_node.GetReverseWeightAsTarget(),
-                        {phantom_node.reverse_segment_id.id,
-                         phantom_node.GetReverseDurationAsTarget(),
-                         phantom_node.GetReverseDistanceAsTarget(),
-                         phantom_node.approach_weight});
+            insertManyToManyPhantom<CALCULATE_DISTANCE>(heap,
+                                                        phantom_node.reverse_segment_id.id,
+                                                        phantom_node.GetReverseWeightAsTarget(),
+                                                        phantom_node.GetReverseDurationAsTarget(),
+                                                        phantom_node,
+                                                        &PhantomNode::GetReverseDistanceAsTarget);
         }
     }
 }
@@ -319,31 +334,6 @@ void annotatePath(const FacadeT &facade,
         unpacked_path.front().duration_until_turn =
             std::max(unpacked_path.front().duration_until_turn - source_duration, {0});
     }
-}
-
-template <typename Algorithm>
-double getPathDistance(const DataFacade<Algorithm> &facade,
-                       const std::vector<PathData> &unpacked_path,
-                       const PhantomNode &source_phantom,
-                       const PhantomNode &target_phantom)
-{
-    double distance = 0.0;
-    auto prev_coordinate = source_phantom.location;
-
-    for (const auto &p : unpacked_path)
-    {
-        const auto current_coordinate = coordinateOf(facade, p);
-
-        distance +=
-            util::coordinate_calculation::greatCircleDistance(prev_coordinate, current_coordinate);
-
-        prev_coordinate = current_coordinate;
-    }
-
-    distance +=
-        util::coordinate_calculation::greatCircleDistance(prev_coordinate, target_phantom.location);
-
-    return distance;
 }
 
 template <typename AlgorithmT>

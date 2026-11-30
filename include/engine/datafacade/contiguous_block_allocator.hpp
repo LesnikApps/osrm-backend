@@ -3,6 +3,8 @@
 
 #include "storage/shared_data_index.hpp"
 
+#include <cstddef>
+
 namespace osrm::engine::datafacade
 {
 
@@ -13,6 +15,8 @@ class ContiguousBlockAllocator
 
     // interface to give access to the datafacades
     virtual const storage::SharedDataIndex &GetIndex() = 0;
+
+    virtual void releaseReadOnlyPages(const void *, std::size_t) {}
 };
 
 } // namespace osrm::engine::datafacade

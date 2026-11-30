@@ -73,14 +73,15 @@ class ContiguousInternalMemoryAlgorithmDataFacade<CH> : public datafacade::Algor
         const std::string &metric_name,
         std::size_t exclude_index)
         : allocator(std::move(allocator_))
-    { InitializeInternalPointers(allocator->GetIndex(), metric_name, exclude_index); }
-
-    void InitializeInternalPointers(const storage::SharedDataIndex &index,
-                                    const std::string &metric_name,
-                                    const std::size_t exclude_index)
     {
-        m_query_graph =
-            make_filtered_graph_view(index, "/ch/metrics/" + metric_name, exclude_index);
+        const auto &index = allocator->GetIndex();
+        const auto metric = "/ch/metrics/" + metric_name;
+        const auto filter_name =
+            metric + "/exclude/" + std::to_string(exclude_index) + "/edge_filter";
+        const auto edge_filter = storage::make_vector_view<bool>(index, filter_name);
+        m_query_graph = storage::make_filtered_graph_view(index, metric, edge_filter);
+        if (!m_query_graph.hasEdgeFilter())
+            allocator->releaseReadOnlyPages(edge_filter.data(), index.GetBlockSize(filter_name));
     }
 
     // search graph access

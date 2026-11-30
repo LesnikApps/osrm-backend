@@ -34,8 +34,13 @@ class FilteredGraphImpl<util::StaticGraph<EdgeDataT, Ownership>, Ownership>
 
     unsigned GetNumberOfEdges() const { return graph.GetNumberOfEdges(); }
 
+    bool hasEdgeFilter() const { return !m_all_edges_enabled; }
+
     unsigned GetOutDegree(const NodeIterator n) const
     {
+        if (m_all_edges_enabled)
+            return graph.GetOutDegree(n);
+
         auto range = graph.GetAdjacentEdgeRange(n);
         return std::count_if(range.begin(),
                              range.end(),
@@ -44,28 +49,34 @@ class FilteredGraphImpl<util::StaticGraph<EdgeDataT, Ownership>, Ownership>
 
     inline NodeIterator GetTarget(const EdgeIterator e) const
     {
-        BOOST_ASSERT(edge_filter[e]);
+        BOOST_ASSERT(m_all_edges_enabled || edge_filter[e]);
         return graph.GetTarget(e);
     }
 
     auto &GetEdgeData(const EdgeIterator e)
     {
-        BOOST_ASSERT(edge_filter[e]);
+        BOOST_ASSERT(m_all_edges_enabled || edge_filter[e]);
         return graph.GetEdgeData(e);
     }
 
     const auto &GetEdgeData(const EdgeIterator e) const
     {
-        BOOST_ASSERT(edge_filter[e]);
+        BOOST_ASSERT(m_all_edges_enabled || edge_filter[e]);
         return graph.GetEdgeData(e);
     }
 
     auto GetAdjacentEdgeRange(const NodeIterator n) const
-    { return EdgeRange{graph.BeginEdges(n), graph.EndEdges(n), edge_filter}; }
+    {
+        return EdgeRange{
+            graph.BeginEdges(n), graph.EndEdges(n), m_all_edges_enabled ? nullptr : &edge_filter};
+    }
 
     // searches for a specific edge
     EdgeIterator FindEdge(const NodeIterator from, const NodeIterator to) const
     {
+        if (m_all_edges_enabled)
+            return graph.FindEdge(from, to);
+
         for (const auto edge : GetAdjacentEdgeRange(from))
         {
             if (to == GetTarget(edge))
@@ -83,13 +94,18 @@ class FilteredGraphImpl<util::StaticGraph<EdgeDataT, Ownership>, Ownership>
         static_assert(traits::HasDataMember<typename Graph::EdgeArrayEntry>,
                       "Filtering on .data not possible without .data member attribute");
 
+        if (m_all_edges_enabled)
+            return graph.FindSmallestEdge(from, to, filter);
+
         EdgeIterator smallest_edge = SPECIAL_EDGEID;
         EdgeWeight smallest_weight = INVALID_EDGE_WEIGHT;
         for (auto edge : GetAdjacentEdgeRange(from))
         {
-            const NodeID target = GetTarget(edge);
+            if (GetTarget(edge) != to)
+                continue;
+
             const auto &data = GetEdgeData(edge);
-            if (target == to && data.weight < smallest_weight && filter(data))
+            if (data.weight < smallest_weight && filter(data))
             {
                 smallest_edge = edge;
                 smallest_weight = data.weight;
@@ -123,16 +139,20 @@ class FilteredGraphImpl<util::StaticGraph<EdgeDataT, Ownership>, Ownership>
 
     FilteredGraphImpl(Graph graph_, Vector<bool> edge_filter_)
         : graph(std::move(graph_)), edge_filter(std::move(edge_filter_))
-    { BOOST_ASSERT(edge_filter.empty() || edge_filter.size() == graph.GetNumberOfEdges()); }
+    {
+        BOOST_ASSERT(edge_filter.empty() || edge_filter.size() == graph.GetNumberOfEdges());
+        m_all_edges_enabled = edge_filter.size() == graph.GetNumberOfEdges() && allEdgesEnabled();
+    }
 
     // Takes a graph and a function that maps EdgeID to true
     // if the edge should be included in the graph.
     template <typename Pred>
-    FilteredGraphImpl(Graph graph, Pred filter)
-        : graph(std::move(graph)), edge_filter(graph.GetNumberOfEdges())
+    FilteredGraphImpl(Graph graph_, Pred filter)
+        : graph(std::move(graph_)), edge_filter(graph.GetNumberOfEdges())
     {
         auto edge_ids = util::irange<EdgeID>(0, graph.GetNumberOfEdges());
         std::transform(edge_ids.begin(), edge_ids.end(), edge_filter.begin(), filter);
+        m_all_edges_enabled = allEdgesEnabled();
     }
 
     void Renumber(const std::vector<NodeID> &old_to_new_node)
@@ -143,8 +163,18 @@ class FilteredGraphImpl<util::StaticGraph<EdgeDataT, Ownership>, Ownership>
     }
 
   private:
+    bool allEdgesEnabled() const
+    {
+        if constexpr (Ownership == storage::Ownership::View)
+            return edge_filter.all();
+        else
+            return std::all_of(
+                edge_filter.begin(), edge_filter.end(), [](bool enabled) { return enabled; });
+    }
+
     Graph graph;
     Vector<bool> edge_filter;
+    bool m_all_edges_enabled = false;
 };
 } // namespace detail
 

@@ -17,7 +17,7 @@ namespace osrm::engine::routing_algorithms::ch
 
 // Stalling
 template <bool DIRECTION, typename HeapT>
-bool stallAtNode(const DataFacade<Algorithm> &facade,
+bool stallAtNode(const datafacade::ContiguousInternalMemoryAlgorithmDataFacade<Algorithm> &facade,
                  const typename HeapT::HeapNode &heapNode,
                  const HeapT &query_heap)
 {
@@ -407,88 +407,27 @@ void retrievePackedPathFromSingleHeap(const SearchEngineData<Algorithm>::QueryHe
 // && source_phantom.GetForwardWeightPlusOffset() > target_phantom.GetForwardWeightPlusOffset())
 // requires
 // a force step, if the heaps have been initialized with positive offsets.
-void search(SearchEngineData<Algorithm> &engine_working_data,
-            const DataFacade<Algorithm> &facade,
+void search(const DataFacade<Algorithm> &facade,
             SearchEngineData<Algorithm>::QueryHeap &forward_heap,
             SearchEngineData<Algorithm>::QueryHeap &reverse_heap,
             EdgeWeight &weight,
             std::vector<NodeID> &packed_leg,
-            const std::vector<NodeID> &force_step_nodes,
-            const EdgeWeight duration_upper_bound = INVALID_EDGE_WEIGHT);
+            const std::vector<NodeID> &force_step_nodes);
 
 template <typename PhantomEndpointT>
-void search(SearchEngineData<Algorithm> &engine_working_data,
+void search(SearchEngineData<Algorithm> &,
             const DataFacade<Algorithm> &facade,
             SearchEngineData<Algorithm>::QueryHeap &forward_heap,
             SearchEngineData<Algorithm>::QueryHeap &reverse_heap,
             EdgeWeight &weight,
             std::vector<NodeID> &packed_leg,
             const std::vector<NodeID> &force_step_nodes,
-            const PhantomEndpointT & /*endpoints*/,
-            const EdgeWeight duration_upper_bound = INVALID_EDGE_WEIGHT)
+            const PhantomEndpointT &)
 {
     // Avoid templating the CH search implementations.
-    return search(engine_working_data,
-                  facade,
-                  forward_heap,
-                  reverse_heap,
-                  weight,
-                  packed_leg,
-                  force_step_nodes,
-                  duration_upper_bound);
+    search(facade, forward_heap, reverse_heap, weight, packed_leg, force_step_nodes);
 }
 
-// Requires the heaps for be empty
-// If heaps should be adjusted to be initialized outside of this function,
-// the addition of force_step parameters might be required
-double getNetworkDistance(SearchEngineData<Algorithm> &engine_working_data,
-                          const DataFacade<ch::Algorithm> &facade,
-                          SearchEngineData<Algorithm>::QueryHeap &forward_heap,
-                          SearchEngineData<Algorithm>::QueryHeap &reverse_heap,
-                          const PhantomNode &source_phantom,
-                          const PhantomNode &target_phantom,
-                          EdgeWeight duration_upper_bound = INVALID_EDGE_WEIGHT);
-
-template <typename EdgeMetric>
-std::tuple<EdgeMetric, EdgeDistance> getLoopMetric(const DataFacade<Algorithm> &facade, NodeID node)
-{
-    EdgeMetric loop_metric;
-    if constexpr (std::is_same<EdgeMetric, EdgeDuration>::value)
-    {
-        loop_metric = INVALID_EDGE_DURATION;
-    }
-    else
-    {
-        loop_metric = INVALID_EDGE_WEIGHT;
-    }
-    EdgeDistance loop_distance = MAXIMAL_EDGE_DISTANCE;
-    for (auto edge : facade.GetAdjacentEdgeRange(node))
-    {
-        const auto &data = facade.GetEdgeData(edge);
-        if (data.forward)
-        {
-            const NodeID to = facade.GetTarget(edge);
-            if (to == node)
-            {
-                EdgeMetric value;
-                if constexpr (std::is_same<EdgeMetric, EdgeDuration>::value)
-                {
-                    value = to_alias<EdgeDuration>(data.duration);
-                }
-                else
-                {
-                    value = data.weight;
-                }
-                if (value < loop_metric)
-                {
-                    loop_metric = value;
-                    loop_distance = data.distance;
-                }
-            }
-        }
-    }
-    return std::make_tuple(loop_metric, loop_distance);
-}
 } // namespace osrm::engine::routing_algorithms::ch
 
 #endif // OSRM_ENGINE_ROUTING_BASE_CH_HPP

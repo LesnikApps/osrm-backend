@@ -1,9 +1,12 @@
+#include "contractor/query_graph.hpp"
 #include "storage/io.hpp"
+#include "storage/storage.hpp"
 #include "storage/storage_config.hpp"
 #include "osrm/contractor.hpp"
 #include "osrm/contractor_config.hpp"
 #include "osrm/exception.hpp"
 #include "util/log.hpp"
+#include "util/mmap_file.hpp"
 #include "util/timezones.hpp"
 #include "util/version.hpp"
 
@@ -14,13 +17,20 @@
 #include <array>
 #include <cstdlib>
 #include <filesystem>
+#include <iostream>
+#include <iterator>
 #include <new>
 #include <set>
+#include <string>
+#include <string_view>
 #include <thread>
+#include <vector>
 
 #include "util/meminfo.hpp"
 
-using namespace osrm;
+namespace contractor = osrm::contractor;
+namespace storage = osrm::storage;
+namespace util = osrm::util;
 
 enum class return_code : unsigned
 {
@@ -29,10 +39,65 @@ enum class return_code : unsigned
     exit
 };
 
+namespace
+{
+void reportWeightDurationMismatches(const std::filesystem::path &path)
+{
+    storage::TarDataLayout layout;
+    constexpr std::string_view edge_array_suffix = "/contracted_graph/edge_array";
+    storage::populateLayoutFromFile(
+        path,
+        layout,
+        [&](const std::string &name)
+        { return name.starts_with("/ch/metrics/") && name.ends_with(edge_array_suffix); });
+    std::vector<std::string> metrics;
+    layout.List("/ch/metrics/", std::back_inserter(metrics));
+    if (metrics.empty())
+        throw util::exception("No CH metrics in " + path.string());
+
+    boost::iostreams::mapped_file_source mapping;
+    const auto mapped = util::mmapFile<char>(path, mapping);
+    using Edge = contractor::QueryGraphView::EdgeArrayEntry;
+    struct EdgeCounts
+    {
+        std::size_t total = 0;
+        std::size_t mismatches = 0;
+    };
+
+    for (const auto &metric : metrics)
+    {
+        const auto name = metric + std::string(edge_array_suffix);
+        const auto size = layout.GetBlockSize(name);
+        const auto count = layout.GetBlockEntries(name);
+        if (size % sizeof(Edge) != 0 || size / sizeof(Edge) != count)
+            throw util::exception("Invalid CH edge array in " + path.string() + " " + name);
+
+        const auto *edges =
+            static_cast<const Edge *>(layout.GetBlockPtr(const_cast<char *>(mapped.data()), name));
+        std::array<EdgeCounts, 2> counts{};
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            const auto &data = edges[index].data;
+            auto &category = counts[data.shortcut];
+            ++category.total;
+            category.mismatches +=
+                osrm::from_alias<EdgeWeight::value_type>(data.weight) != data.duration;
+        }
+
+        std::cout << metric.substr(std::string_view("/ch/metrics/").size()) << '\n'
+                  << "  Original edges with unequal weight and duration: " << counts[0].mismatches
+                  << " / " << counts[0].total << '\n'
+                  << "  Shortcuts with unequal weight and duration: " << counts[1].mismatches
+                  << " / " << counts[1].total << '\n';
+    }
+}
+} // namespace
+
 return_code parseArguments(int argc,
                            char *argv[],
                            std::string &verbosity,
-                           contractor::ContractorConfig &contractor_config)
+                           contractor::ContractorConfig &contractor_config,
+                           bool &check_weight_duration)
 {
     // declare a group of options that will be allowed only on command line
     boost::program_options::options_description generic_options("Options");
@@ -45,6 +110,9 @@ return_code parseArguments(int argc,
     // declare a group of options that will be allowed on command line
     boost::program_options::options_description config_options("Configuration");
     config_options.add_options()(
+        "check-weight-duration",
+        boost::program_options::bool_switch(&check_weight_duration),
+        "Report unequal stored weights and durations in the existing CH graph and exit")(
         "threads,t",
         boost::program_options::value<unsigned int>(&contractor_config.requested_num_threads)
             ->default_value(std::thread::hardware_concurrency()),
@@ -154,8 +222,10 @@ try
     util::LogPolicy::GetInstance().Unmute();
     std::string verbosity;
     contractor::ContractorConfig contractor_config;
+    bool check_weight_duration = false;
 
-    const return_code result = parseArguments(argc, argv, verbosity, contractor_config);
+    const return_code result =
+        parseArguments(argc, argv, verbosity, contractor_config, check_weight_duration);
 
     if (return_code::fail == result)
     {
@@ -170,6 +240,12 @@ try
     util::LogPolicy::GetInstance().SetLevel(verbosity);
 
     contractor_config.UseDefaultOutputNames(contractor_config.base_path);
+
+    if (check_weight_duration)
+    {
+        reportWeightDurationMismatches(contractor_config.GetPath(".osrm.hsgr"));
+        return EXIT_SUCCESS;
+    }
 
     if (!contractor_config.output_path.empty())
     {

@@ -214,6 +214,9 @@ class QueryHeap
     /** Returns the total number of nodes inserted into the heap storage. */
     std::size_t Occupancy() const { return occupancy; }
 
+    std::size_t getStorageIndex(const HeapNode &node) const
+    { return static_cast<std::size_t>(&node - inserted_nodes.data()); }
+
     bool Empty() const { return 0 == Size(); }
 
     void Insert(NodeID node, Weight weight, const Data &data)

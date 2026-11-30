@@ -316,7 +316,7 @@ oneToManySearch(SearchEngineData<Algorithm> &engine_working_data,
             // The walk into an open area is charged at both ends and is not travel, so it
             // cannot make a target that sits before the source reachable.  Test the graph
             // part, or a degenerate pairing is accepted and the cell comes out short by
-            // the stretch between them.  See ManyToManyHeapData::approach.
+            // the stretch between them.
             if (path_weight - (approach + target_approach) >= EdgeWeight{0})
             {
                 const auto path_duration = duration + target_duration;
@@ -496,7 +496,7 @@ void forwardRoutingStep(const DataFacade<Algorithm> &facade,
         // the source on one edge-based node is unreachable this way, and that is what a
         // negative weight says; the walk into an open area is charged at both ends and is
         // not travel, so it can lift the sum above zero and hide it.  See
-        // ManyToManyHeapData::approach.
+        // PhantomNode::approach_weight.
         const auto approach = heapNode.data.approach + current_bucket.approach;
 
         if (new_weight - approach >= EdgeWeight{0} &&

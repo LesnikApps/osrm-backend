@@ -57,14 +57,21 @@ template <typename Integer, typename Filter> class filtered_range
     using const_iterator = filtered_integer_iterator<Integer, Filter>;
     using iterator = filtered_integer_iterator<Integer, Filter>;
 
-    filtered_range(Integer begin, Integer end, const Filter &filter) : last(end, end, &filter)
+    filtered_range(Integer begin, Integer end, const Filter &filter)
+        : filtered_range(begin, end, &filter)
     {
-        while (begin < end && !filter[begin])
+    }
+
+    filtered_range(Integer begin, Integer end, const Filter *filter) : last(end, end, filter)
+    {
+        // For the unfiltered range, the iterator can advance without accessing the filter.
+        const auto filter_end = filter ? end : begin;
+        while (begin < filter_end && !(*filter)[begin])
         {
             begin++;
         }
 
-        iter = iterator(begin, end, &filter);
+        iter = iterator(begin, filter_end, filter);
     }
 
     iterator begin() const noexcept { return iter; }

@@ -9,6 +9,12 @@
 #include "util/log.hpp"
 #include "util/mmap_file.hpp"
 
+#include <cstdint>
+
+#ifdef __linux__
+#include <sys/mman.h>
+#endif
+
 namespace osrm::engine::datafacade
 {
 
@@ -73,5 +79,23 @@ MMapMemoryAllocator::MMapMemoryAllocator(const storage::StorageConfig &config)
 MMapMemoryAllocator::~MMapMemoryAllocator() {}
 
 const storage::SharedDataIndex &MMapMemoryAllocator::GetIndex() { return index; }
+
+void MMapMemoryAllocator::releaseReadOnlyPages(const void *data, std::size_t size)
+{
+#ifdef __linux__
+    // Leave any neighboring graph data on the first and last partial pages mapped.
+    const auto address = reinterpret_cast<std::uintptr_t>(data);
+    const auto page_size =
+        static_cast<std::uintptr_t>(boost::iostreams::mapped_file_source::alignment());
+    const auto begin = address + (page_size - address % page_size) % page_size;
+    const auto limit = address + size;
+    const auto end = limit - limit % page_size;
+    if (begin < end)
+        ::madvise(reinterpret_cast<void *>(begin), end - begin, MADV_DONTNEED);
+#else
+    (void)data;
+    (void)size;
+#endif
+}
 
 } // namespace osrm::engine::datafacade

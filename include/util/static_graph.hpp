@@ -230,10 +230,11 @@ class StaticGraph
         EdgeWeight smallest_weight = INVALID_EDGE_WEIGHT;
         for (auto edge : GetAdjacentEdgeRange(from))
         {
-            const NodeID target = GetTarget(edge);
+            if (GetTarget(edge) != to)
+                continue;
+
             const auto &data = GetEdgeData(edge);
-            if (target == to && data.weight < smallest_weight &&
-                std::forward<FilterFunction>(filter)(data))
+            if (data.weight < smallest_weight && std::forward<FilterFunction>(filter)(data))
             {
                 smallest_edge = edge;
                 smallest_weight = data.weight;

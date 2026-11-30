@@ -158,12 +158,12 @@ RoutingAlgorithms<Algorithm>::ManyToManySearch(
         std::iota(target_indices.begin(), target_indices.end(), 0);
     }
 
-    return routing_algorithms::manyToManySearch(heaps,
-                                                *facade,
-                                                candidates_list,
-                                                std::move(source_indices),
-                                                std::move(target_indices),
-                                                calculate_distance);
+    if constexpr (std::is_same_v<Algorithm, routing_algorithms::ch::Algorithm>)
+        return routing_algorithms::manyToManySearch(
+            *facade, candidates_list, source_indices, target_indices, calculate_distance);
+    else
+        return routing_algorithms::manyToManySearch(
+            heaps, *facade, candidates_list, source_indices, target_indices, calculate_distance);
 }
 
 } // namespace osrm::engine

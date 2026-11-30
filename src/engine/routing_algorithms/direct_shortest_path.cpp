@@ -26,14 +26,12 @@ directPackedShortestPathSearch(SearchEngineData<ch::Algorithm> &engine_working_d
     PackedRouteResult route;
     insertNodesInHeaps(forward_heap, reverse_heap, endpoint_candidates);
 
-    search(engine_working_data,
-           facade,
+    search(facade,
            forward_heap,
            reverse_heap,
            route.weight,
            route.nodes,
-           getForceStepNodes(endpoint_candidates),
-           endpoint_candidates);
+           getForceStepNodes(endpoint_candidates));
 
     if (route.is_valid())
     {
