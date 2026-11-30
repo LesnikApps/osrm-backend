@@ -73,12 +73,12 @@ BOOST_AUTO_TEST_CASE(test_mld)
     OSRM osrm{config};
 }
 
-BOOST_FIXTURE_TEST_CASE(rejects_malformed_guidance_checksum, DirectLoadFixture)
+BOOST_FIXTURE_TEST_CASE(rejects_malformed_node_connectivity_checksum, DirectLoadFixture)
 {
     {
-        osrm::storage::tar::FileWriter writer(Base.string() + ".edges",
+        osrm::storage::tar::FileWriter writer(Base.string() + ".ebg_nodes",
                                               osrm::storage::tar::FileWriter::GenerateFingerprint);
-        const std::string entry = "/common/connectivity_checksum";
+        const std::string entry = "/common/ebg_node_data/connectivity_checksum";
         writer.WriteElementCount64(entry, 1);
         writer.WriteFrom(entry, std::uint8_t{0});
     }
@@ -87,12 +87,10 @@ BOOST_FIXTURE_TEST_CASE(rejects_malformed_guidance_checksum, DirectLoadFixture)
         loadDataset(),
         osrm::exception,
         [](const auto &error)
-        {
-            return std::string_view(error.what()).starts_with("Invalid connectivity checksum in ");
-        });
+        { return std::string_view(error.what()).starts_with("Invalid connectivity checksum:"); });
 }
 
-BOOST_FIXTURE_TEST_CASE(rejects_graph_for_different_guidance, DirectLoadFixture)
+BOOST_FIXTURE_TEST_CASE(rejects_graph_for_different_connectivity, DirectLoadFixture)
 {
     std::uint32_t checksum = 0;
     {
@@ -113,7 +111,7 @@ BOOST_FIXTURE_TEST_CASE(rejects_graph_for_different_guidance, DirectLoadFixture)
         osrm::exception,
         [](const auto &error)
         {
-            return std::string_view(error.what()).find("does not equal to checksum") !=
+            return std::string_view(error.what()).find("Connectivity checksum mismatch") !=
                    std::string_view::npos;
         });
 }

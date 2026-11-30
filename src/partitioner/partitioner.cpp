@@ -167,7 +167,9 @@ int Partitioner::Run(const PartitionerConfig &config)
         extractor::EdgeBasedNodeDataContainer node_data;
         extractor::files::readNodeData(config.GetPath(".osrm.ebg_nodes"), node_data);
         renumber(node_data, permutation);
-        extractor::files::writeNodeData(config.GetOutputPath(".osrm.ebg_nodes"), node_data);
+        extractor::files::writeNodeData(config.GetOutputPath(".osrm.ebg_nodes"),
+                                        node_data,
+                                        edge_based_graph.connectivity_checksum);
     }
     {
         std::vector<EdgeWeight> node_weights;

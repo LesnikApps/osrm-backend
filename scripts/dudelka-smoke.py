@@ -3,7 +3,9 @@
 import argparse
 import json
 from pathlib import Path
+import shutil
 import subprocess
+import tarfile
 import tempfile
 import time
 from urllib.error import HTTPError
@@ -20,7 +22,8 @@ def fixture():
              (3.001, 45.001), (3.003, 45.000), (3.000, 45.0015),
              (3.002, 45.0002), (3.020, 45.000), (3.021, 45.000),
              (3.004, 45.002), (3.012, 45.002), (3.012, 45.006), (3.004, 45.006),
-             (3.006, 45.003), (3.010, 45.003), (3.010, 45.005), (3.006, 45.005)]
+             (3.006, 45.003), (3.010, 45.003), (3.010, 45.005), (3.006, 45.005),
+             (3.013, 45.007)]
     lines = ['<?xml version="1.0" encoding="UTF-8"?>',
              '<osm version="0.6" generator="dudelka-smoke">']
     lines += [f'<node id="{i}" version="1" lon="{lon}" lat="{lat}"/>'
@@ -38,7 +41,9 @@ def fixture():
         if i == 100:
             lines += ['<tag k="highway" v="footway"/>']
         lines.append('</way>')
-    lines += ['<relation id="200" version="1">',
+    lines += ['<way id="103" version="1"><nd ref="12"/><nd ref="18"/>',
+              '<tag k="highway" v="footway"/></way>',
+              '<relation id="200" version="1">',
               '<member type="way" ref="101" role="outer"/>',
               '<member type="way" ref="102" role="inner"/>',
               '<tag k="type" v="multipolygon"/><tag k="highway" v="pedestrian"/>',
@@ -84,11 +89,56 @@ def run_smoke(tools, runtime):
                "-t", "1", "/data/tiny.osrm")
         metric_report = docker("run", "--rm", "-v", mount + ":ro", tools,
                                "osrm-contract", "--check-weight-duration", "/data/tiny.osrm")
-        for edge_type in ("Original edges", "Shortcuts"):
-            assert edge_type + " with unequal weight and duration:" in metric_report
+        for record_type in ("Original edges", "Shortcuts", "Preprocessing turns",
+                            "Query turns", "Directed segments"):
+            assert record_type + " with unequal weight and duration: 0 /" in metric_report
+        # 0.24 s and 0.25 s round to different costs. 3276.7 s encodes the turn sentinel.
+        for values in ("0.24,0.25", "0,3276.7"):
+            (Path(tmp) / "incompatible.csv").write_text(f"1,2,4,{values}\n", encoding="utf-8")
+            incompatible = subprocess.run(
+                ["docker", "run", "--rm", "-v", mount, tools, "osrm-contract", "-t", "1",
+                 "--turn-penalty-file", "/data/incompatible.csv", "-o", "/data/incompatible",
+                 "/data/tiny.osrm"], capture_output=True, text=True, timeout=20)
+            assert incompatible.returncode != 0 and "identical turn weights and durations" in (
+                incompatible.stdout + incompatible.stderr), (incompatible.stdout, incompatible.stderr)
+        query = Path(tmp) / "query"
+        query.mkdir()
+        for suffix in ("datasource_names", "ebg_nodes", "fileIndex", "geometry", "hsgr",
+                       "icd", "maneuver_overrides", "names", "nbg_nodes", "ramIndex", "timestamp",
+                       "tld", "tls", "properties", "openareas", "openareas.ramIndex",
+                       "openareas.fileIndex"):
+            shard = f"tiny.osrm.{suffix}"
+            shutil.copyfile(Path(tmp) / shard, query / shard)
+        mount = str(query.resolve()) + ":/data"
+
+        graph = query / "tiny.osrm.hsgr"
+        with tarfile.open(graph) as archive:
+            edge_name = "/ch/metrics/duration/contracted_graph/edge_array16"
+            edges = archive.getmember(edge_name)
+            count = int.from_bytes(archive.extractfile(edge_name + ".meta").read(), "little")
+            assert edges.size == 16 * count
+            assert "/ch/turn_penalty/duration" not in archive.getnames()
+            assert archive.getmember("/ch/turn_data/lane_data_ids").size == 0
+            assert archive.getmember("/ch/metrics/duration/exclude/0/edge_filter").size == 0
+            checksum_offset = archive.getmember("/ch/connectivity_checksum").offset_data
+
+        with graph.open("r+b") as output:
+            output.seek(checksum_offset)
+            original_byte = output.read(1)
+            output.seek(checksum_offset)
+            output.write(bytes([original_byte[0] ^ 1]))
+        corrupt = subprocess.run(
+            ["docker", "run", "--rm", "-v", mount + ":ro", runtime, "osrm-routed",
+             "--trial=1", "/data/tiny.osrm"], capture_output=True, text=True, timeout=20)
+        assert corrupt.returncode != 0 and "Connectivity checksum mismatch" in (
+            corrupt.stdout + corrupt.stderr)
+        with graph.open("r+b") as output:
+            output.seek(checksum_offset)
+            output.write(original_byte)
+
         # Deliberately invalid unused MLD/partition shards must not be opened by CH.
         for suffix in ("cells", "partition", "mldgr", "cell_metrics"):
-            (Path(tmp) / ("tiny.osrm." + suffix)).write_bytes(b"unused")
+            (query / ("tiny.osrm." + suffix)).write_bytes(b"unused")
         # Reject unsupported startup modes even for a valid CH dataset.
         for flags in (["--algorithm", "mld"], ["--mmap=0"],
                       ["--shared-memory=1"], ["--threads", "0"]):
@@ -108,7 +158,7 @@ def run_smoke(tools, runtime):
             base = "http://" + docker("port", cid, "5000/tcp")
             coords = "3.000,45.000;3.003,45.000"
             options = dict(overview="full", geometries="geojson", steps="true",
-                           annotations="distance", alternatives="false")
+                           annotations="distance,nodes,datasources", alternatives="false")
             for _ in range(60):
                 try:
                     data = request(base, "route", coords, **options)
@@ -124,7 +174,10 @@ def run_smoke(tools, runtime):
             assert route["duration"] > 0 and route["distance"] > 0
             assert route["geometry"]["type"] == "LineString"
             assert len(route["geometry"]["coordinates"]) >= 2
-            assert route["legs"][0]["annotation"]["distance"]
+            annotation = route["legs"][0]["annotation"]
+            assert annotation["distance"] and annotation["nodes"] == [1, 2, 3, 5]
+            assert set(annotation["datasources"]) == {0}
+            assert annotation["metadata"]["datasource_names"] == ["lua profile"]
             assert any(len(inter["bearings"]) >= 3 for leg in route["legs"]
                        for step in leg["steps"] for inter in step["intersections"])
             hints = ";".join(w["hint"] for w in data["waypoints"])
@@ -133,6 +186,8 @@ def run_smoke(tools, runtime):
             nearest = request(base, "nearest", "3.001,45.000",
                               number=5, radiuses=40)
             assert nearest["waypoints"][0]["hint"]
+            nearest_segment = request(base, "nearest", "3.0015,45.000", number=1, radiuses=40)
+            assert sorted(nearest_segment["waypoints"][0]["nodes"]) == [2, 3]
             table = request(base, "table", coords, sources=0, destinations=1,
                             annotations="duration", skip_waypoints="true")
             assert table["durations"][0][0] > 0
@@ -174,6 +229,11 @@ def run_smoke(tools, runtime):
 
             # Interior endpoints need a geodesic around the hole or an access walk
             # to the mesh. Check the reverse direction and a mix on consecutive legs.
+            area = request(base, "route", "3.005,45.004;3.011,45.004",
+                           overview="full", geometries="geojson")["routes"][0]
+            area_coordinates = area["geometry"]["coordinates"]
+            assert len(area_coordinates) > 2
+            assert [area_coordinates[0], area_coordinates[-1]] == [[3.005, 45.004], [3.011, 45.004]]
             for route_points in ("3.005,45.004;3.011,45.004", "3.011,45.004;3.000,45",
                                  "3.000,45;3.011,45.004;3.005,45.004"):
                 area_options = dict(overview="full", geometries="polyline6")
@@ -239,7 +299,7 @@ def run_smoke(tools, runtime):
         finally:
             docker("rm", "-f", cid)
         for suffix in ("tld", "tls", "maneuver_overrides"):
-            (Path(tmp) / ("tiny.osrm." + suffix)).unlink()
+            (query / ("tiny.osrm." + suffix)).unlink()
         docker("run", "--rm", "-v", mount + ":ro", runtime, "osrm-routed",
                "--disable-feature-dataset=GUIDANCE_DETAILS", "--trial=1", "/data/tiny.osrm")
         subprocess.run(["docker", "run", "--rm", "--entrypoint", "sh", runtime,

@@ -5,6 +5,67 @@ Upstream baseline: `8a8f4d6dea9f985a7932ca33e39fee51bd965317` (master,
 November release format. Rebuild both regional graphs from source using a
 matched tools and runtime image.
 
+## Duration-only CH datasets
+
+The production build (`DUDELKA_CH_MMAP_ONLY=ON`) stores CH edges as 16-byte
+records with a target, turn ID or shortcut middle node, direction flags,
+one signed 32-bit metric, and distance. It requires `weight_name=duration` and
+`weight_precision=1`. The contractor compares stored integer costs after Lua
+rounding and any updater changes. It checks both directions of every geometry,
+the original turn arrays, active edge-expanded edges, and every contracted edge
+including shortcuts. It rejects unequal costs and turn identities outside the
+29-bit field before writing the graph. The general CH and MLD build retains
+separate metrics for other profiles. Direct MLD loading also works alongside
+a duration-only CH archive in the same directory.
+
+The runtime checks the CH archive layout and compares its connectivity
+checksum against `.osrm.ebg_nodes`. Run extract, partition if used, and contract
+with matching tools when migrating older data. The runtime package can omit
+`.osrm.edges`, `.osrm.turn_weight_penalties`, and
+`.osrm.turn_duration_penalties`. Keep them in the preprocessing workspace for
+contraction, customization, and updates.
+
+Verified all-enabled filters and all-invalid lane IDs have empty payloads in the
+CH archive. Active filters and populated lane IDs keep their regular encoding.
+The datasource archive encodes the single default `lua profile` source
+implicitly. Named traffic sources retain their names and IDs. Geometry keeps
+its adaptive cost encoding and constant datasource encoding. The regional
+graphs each have a single 8-byte edge annotation record shared by all edge-based
+nodes.
+
+Packed OSM IDs serve Nearest's `nodes` and Route's `annotations=nodes`, as well
+as preprocessing lookups for traffic updates. Entry classes and pre/post-turn
+bearings serve guided Route steps. Intersection bearings also serve compact
+Route navigation stress, which Dudelka's Rust client requests along with
+compact geometry and smart snapping. That client uses Trip's `order_only`.
+The HTTP APIs continue to return node IDs, guidance, and datasource metadata
+for callers that request them.
+
+The regional archive audit found zero mismatches and zero invalid sentinels in
+the following records. Both directions of each geometry were decoded through
+the runtime view.
+
+| Region | Active edge-expanded edges | Original CH edges | Shortcuts | Preprocessing turns | Query turns | Directed segments |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ural | 8,542,680 | 8,542,631 | 19,652,206 | 8,542,680 | 518,764 | 26,488,030 |
+| Auvergne | 5,495,205 | 5,495,169 | 12,145,329 | 5,495,205 | 489,756 | 32,997,818 |
+
+Both full regions were recontracted from their existing preprocessing outputs.
+Each rebuilt graph loaded without the three turn shards, and matched regional
+Nearest, guided and compact Route, Table, and Trip responses byte for byte.
+
+Linux Docker Desktop measurements used the same edge order, coordinates and
+HTTP requests before and after the format change. The seven-round mixed test
+used one mmap worker and included both Table annotation modes, compact Route
+with navigation stress, and order-only Trip. Response bodies matched in every
+run. The size column counts runtime files including the three shards required
+by the previous build. The memory and timing columns are medians.
+
+| Region | Runtime files (MiB) | File-backed PSS (MiB) | Peak RSS (MiB) | CPU per 200 requests (s) | p95 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ural | 973.5 → 826.3 | 150.6 → 141.3 | 155.2 → 145.9 | 4.15 → 4.11 | 39.315 → 39.269 |
+| Auvergne | 796.5 → 702.2 | 131.8 → 125.7 | 136.3 → 130.1 | 3.29 → 3.24 | 31.339 → 30.959 |
+
 Production: Linux 5.15, KVM, two Cascade Lake vCPUs, 3.82 GiB RAM,
 2 GiB swap, 4096-byte pages, 64-byte cache lines. CH and mmap with one worker
 per region; no CPU affinity. Optimize file-backed working set, not only the
@@ -104,8 +165,9 @@ off in the standard image pending a production-equivalent comparison.
 ## Verification
 
 Run `osrm-contract --check-weight-duration region.osrm` to inspect an existing
-CH graph. The command reads the stored metrics and reports raw weight/duration
-mismatch counts and totals separately for original edges and shortcuts.
+CH graph. The command reports raw stored cost mismatches, totals, and sentinel
+counts for original edges, shortcuts, query turns, preprocessing turns if
+present, and directed geometry segments if present.
 
 Use `scripts/ch_benchmark.py` on Linux to compare CH mmap binaries on one
 unchanged regional dataset. Pass the baseline and successive binaries in build

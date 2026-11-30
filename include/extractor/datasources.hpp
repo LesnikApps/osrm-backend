@@ -17,6 +17,8 @@ class Datasources
     static constexpr const std::uint8_t MAX_LENGTH_NAME = 255;
 
   public:
+    static constexpr auto DEFAULT_NAME = "lua profile";
+
     Datasources()
     {
         std::fill(lengths.begin(), lengths.end(), 0);
@@ -28,6 +30,13 @@ class Datasources
         auto begin = sources.data() + (MAX_LENGTH_NAME * id);
 
         return std::string_view{begin, lengths[id]};
+    }
+
+    bool HasOnlyDefaultSource() const
+    {
+        return GetSourceName(0) == DEFAULT_NAME &&
+               std::all_of(
+                   lengths.begin() + 1, lengths.end(), [](auto length) { return length == 0; });
     }
 
     void SetSourceName(DatasourceID id, const std::string &name)

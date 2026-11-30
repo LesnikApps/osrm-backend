@@ -52,6 +52,8 @@ struct QueryEdge
         std::uint32_t forward : 1;
         std::uint32_t backward : 1;
         EdgeDistance distance;
+
+        EdgeDuration GetDuration() const { return EdgeDuration{duration}; }
     } data;
 
     QueryEdge() : source(SPECIAL_NODEID), target(SPECIAL_NODEID) {}
@@ -72,6 +74,21 @@ struct QueryEdge
                 data.backward == right.data.backward && data.turn_id == right.data.turn_id &&
                 data.distance == right.data.distance);
     }
+};
+
+struct DurationEdgeData
+{
+    static constexpr NodeID MAX_TURN_ID = (NodeID{1} << 29) - 1;
+
+    // Both original turn IDs and shortcut middle nodes share this field.
+    NodeID turn_id : 29;
+    NodeID shortcut : 1;
+    NodeID forward : 1;
+    NodeID backward : 1;
+    EdgeWeight weight;
+    EdgeDistance distance;
+
+    EdgeDuration GetDuration() const { return alias_cast<EdgeDuration>(weight); }
 };
 } // namespace osrm::contractor
 

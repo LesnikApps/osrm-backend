@@ -277,7 +277,9 @@ inline void readNodeData(const std::filesystem::path &path, NodeDataT &node_data
 
 // writes .osrm.ebg_nodes
 template <typename NodeDataT>
-inline void writeNodeData(const std::filesystem::path &path, const NodeDataT &node_data)
+inline void writeNodeData(const std::filesystem::path &path,
+                          const NodeDataT &node_data,
+                          std::uint32_t connectivity_checksum)
 {
     static_assert(std::is_same<EdgeBasedNodeDataContainer, NodeDataT>::value ||
                       std::is_same<EdgeBasedNodeDataView, NodeDataT>::value ||
@@ -287,6 +289,8 @@ inline void writeNodeData(const std::filesystem::path &path, const NodeDataT &no
     storage::tar::FileWriter writer{path, fingerprint};
 
     serialization::write(writer, "/common/ebg_node_data", node_data);
+    writer.WriteElementCount64("/common/ebg_node_data/connectivity_checksum", 1);
+    writer.WriteFrom("/common/ebg_node_data/connectivity_checksum", connectivity_checksum);
 }
 
 // reads .osrm.tls

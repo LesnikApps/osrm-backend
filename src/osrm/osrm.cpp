@@ -29,6 +29,7 @@ OSRM::OSRM(engine::EngineConfig &config)
     config.storage_config.ch_only = true;
 #else
     using MLD = engine::routing_algorithms::mld::Algorithm;
+    config.storage_config.mld_only = config.algorithm == EngineConfig::Algorithm::MLD;
 #endif
 
     if (!config.use_shared_memory)

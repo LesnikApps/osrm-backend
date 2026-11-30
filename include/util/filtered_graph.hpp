@@ -137,6 +137,10 @@ class FilteredGraphImpl<util::StaticGraph<EdgeDataT, Ownership>, Ownership>
 
     FilteredGraphImpl() = default;
 
+    explicit FilteredGraphImpl(Graph graph_) : graph(std::move(graph_)), m_all_edges_enabled(true)
+    {
+    }
+
     FilteredGraphImpl(Graph graph_, Vector<bool> edge_filter_)
         : graph(std::move(graph_)), edge_filter(std::move(edge_filter_))
     {

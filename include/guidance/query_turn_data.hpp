@@ -14,17 +14,24 @@ struct QueryTurnData
     std::vector<TurnPenalty> Durations;
     std::vector<EdgeID> Mapping;
 
-    void write(storage::tar::FileWriter &writer, const std::string &prefix) const
+    void write(storage::tar::FileWriter &writer,
+               const std::string &prefix,
+               bool shared_metric = false) const
     {
         serialization::write(writer, prefix + "/turn_data", Values);
         storage::serialization::write(writer, prefix + "/turn_penalty/weight", Weights);
-        storage::serialization::write(writer, prefix + "/turn_penalty/duration", Durations);
+        if (!shared_metric)
+            storage::serialization::write(writer, prefix + "/turn_penalty/duration", Durations);
     }
 };
 
-inline QueryTurnData makeQueryTurnData(const updater::UpdaterConfig &config)
+inline QueryTurnData makeQueryTurnData(const updater::UpdaterConfig &config,
+                                       std::uint32_t connectivity_checksum,
+                                       bool shared_metric = false)
 {
     auto original = readOriginalTurnData(config.GetPath(".osrm.edges"));
+    if (original.Checksum != connectivity_checksum)
+        throw util::exception("Connectivity checksum in .osrm.edges does not match .osrm.ebg");
     std::vector<TurnPenalty> weights, durations;
     const auto penalty_path = [&](const std::string &extension)
     {
@@ -36,6 +43,8 @@ inline QueryTurnData makeQueryTurnData(const updater::UpdaterConfig &config)
                                               durations);
     if (weights.size() != original.Mapping.size() || durations.size() != weights.size())
         throw util::exception("Turn costs and original identities do not agree");
+    if (shared_metric && weights != durations)
+        throw util::exception("Duration-only CH requires identical turn weights and durations");
     QueryTurnData result;
     result.Mapping.resize(weights.size());
     std::unordered_map<std::uint64_t, EdgeID, TurnKeyHash> dictionary;
@@ -55,10 +64,13 @@ inline QueryTurnData makeQueryTurnData(const updater::UpdaterConfig &config)
                                      original.Values.GetPreTurnBearing(id),
                                      original.Values.GetPostTurnBearing(id)});
             result.Weights.push_back(weights[i]);
-            result.Durations.push_back(durations[i]);
+            if (!shared_metric)
+                result.Durations.push_back(durations[i]);
         }
         result.Mapping[i] = it->second;
     }
+    if (shared_metric)
+        result.Values.ElideInvalidLaneIDs();
     return result;
 }
 } // namespace osrm::guidance

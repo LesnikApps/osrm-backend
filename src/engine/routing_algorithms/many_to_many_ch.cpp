@@ -89,7 +89,7 @@ LoopMetrics getLoopMetrics(const CHGraphFacade &facade, NodeID node)
             continue;
 
         loop.weight = std::min(loop.weight, data.weight);
-        const auto duration = to_alias<EdgeDuration>(data.duration);
+        const auto duration = data.GetDuration();
         if (duration < loop.duration)
         {
             loop.duration = duration;
@@ -118,7 +118,7 @@ void relaxOutgoingEdges(const CHGraphFacade &facade,
         const NodeID to = facade.GetTarget(edge);
         BOOST_ASSERT_MSG(data.weight > EdgeWeight{0}, "edge_weight invalid");
         const auto to_weight = heap_node.weight + data.weight;
-        const auto to_duration = heap_node.data.duration + to_alias<EdgeDuration>(data.duration);
+        const auto to_duration = heap_node.data.duration + data.GetDuration();
         auto *next = query_heap.GetHeapNodeIfWasInserted(to);
         if (next && std::tie(next->weight, next->data.duration) <= std::tie(to_weight, to_duration))
             continue;

@@ -424,16 +424,24 @@ inline auto make_maneuver_overrides_views(const SharedDataIndex &index, const st
     return std::make_tuple(maneuver_overrides, maneuver_override_node_sequences);
 }
 
-inline auto make_filtered_graph_view(const SharedDataIndex &index,
-                                     const std::string &name,
-                                     const util::vector_view<bool> edge_filter)
+inline auto make_query_graph_view(const SharedDataIndex &index, const std::string &name)
 {
-    auto node_list = make_vector_view<contractor::QueryGraphView::NodeArrayEntry>(
-        index, name + "/contracted_graph/node_array");
-    auto edge_list = make_vector_view<contractor::QueryGraphView::EdgeArrayEntry>(
-        index, name + "/contracted_graph/edge_array");
+    using Graph = contractor::RuntimeQueryGraphView;
+    const auto node_name = name + "/contracted_graph/node_array";
+    const auto edge_name = name + contractor::RUNTIME_EDGE_ARRAY;
+    const auto node_count = index.GetBlockEntries(node_name);
+    const auto edge_count = index.GetBlockEntries(edge_name);
+    if (node_count == 0 ||
+        index.GetBlockSize(node_name) / sizeof(Graph::NodeArrayEntry) != node_count ||
+        index.GetBlockSize(node_name) % sizeof(Graph::NodeArrayEntry) != 0 ||
+        index.GetBlockSize(edge_name) / sizeof(Graph::EdgeArrayEntry) != edge_count ||
+        index.GetBlockSize(edge_name) % sizeof(Graph::EdgeArrayEntry) != 0)
+        throw util::exception("Invalid CH graph array dimensions");
+    auto node_list = make_vector_view<Graph::NodeArrayEntry>(index, node_name);
+    if (node_list.back().first_edge != edge_count)
+        throw util::exception("CH node offsets do not match the edge array");
 
-    return util::FilteredGraphView<contractor::QueryGraphView>({node_list, edge_list}, edge_filter);
+    return Graph{node_list, make_vector_view<Graph::EdgeArrayEntry>(index, edge_name)};
 }
 } // namespace osrm::storage
 

@@ -182,7 +182,7 @@ int customizeDataset(const CustomizationConfig &config)
     util::Log() << "MLD customization writing took " << TIMER_SEC(writing_mld_data) << " seconds";
 
     TIMER_START(writing_graph);
-    auto turns = guidance::makeQueryTurnData(updater_config);
+    auto turns = guidance::makeQueryTurnData(updater_config, connectivity_checksum);
     MultiLevelEdgeBasedGraph shaved_graph{std::move(graph),
                                           std::move(node_weights),
                                           std::move(node_durations),

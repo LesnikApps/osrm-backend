@@ -1,5 +1,7 @@
 #include "storage/storage.hpp"
 
+#include "contractor/query_graph.hpp"
+
 #include <string_view>
 
 #include "storage/compact_dataset.hpp"
@@ -28,6 +30,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -81,18 +84,14 @@ RegionHandle setupRegion(SharedRegionRegister &shared_register,
     return RegionHandle{std::move(memory), data_ptr, proj_id};
 }
 
-void populateArchive(const SharedDataIndex &index,
-                     const std::filesystem::path &path,
-                     bool include_turn_data = true)
+void populateArchive(const SharedDataIndex &index, const std::filesystem::path &path)
 {
     tar::FileReader reader(path, tar::FileReader::VerifyFingerprint);
     std::vector<tar::FileReader::FileEntry> entries;
     reader.List(std::back_inserter(entries));
     for (const auto &entry : entries)
     {
-        if (entry.name.ends_with(".meta") || entry.name == "/ch/connectivity_checksum" ||
-            entry.name == "/mld/connectivity_checksum" || !index.HasBlock(entry.name) ||
-            (!include_turn_data && entry.name.starts_with("/common/turn_data/")))
+        if (entry.name.ends_with(".meta") || !index.HasBlock(entry.name))
             continue;
         reader.ReadInto(
             entry.name, index.GetBlockPtr<char>(entry.name), index.GetBlockSize(entry.name));
@@ -211,35 +210,56 @@ void populateLayoutFromFile(const std::filesystem::path &path,
     }
 }
 
-Storage::Storage(StorageConfig config_) : config(std::move(config_)), m_native_turn_data(false)
+Storage::Storage(StorageConfig config_) : config(std::move(config_))
 {
-    for (const auto &[suffix, entry] : {std::pair{".osrm.mldgr", "/common/turn_penalty/weight"},
-                                        std::pair{".osrm.hsgr", "/ch/turn_penalty/weight"}})
+    if (std::filesystem::is_regular_file(config.GetPath(".osrm.ebg_nodes")))
     {
-        if (config.ch_only && std::string_view(suffix) == ".osrm.mldgr")
-            continue;
-        const auto path = config.base_path.string() + suffix;
-        if (std::filesystem::exists(path))
-        {
-            tar::FileReader reader(path, tar::FileReader::VerifyFingerprint);
-            m_native_turn_data |= reader.HasEntry(entry);
-        }
+        tar::FileReader reader(config.GetPath(".osrm.ebg_nodes"),
+                               tar::FileReader::VerifyFingerprint);
+        m_node_checksum = reader.HasEntry(NODE_CONNECTIVITY_CHECKSUM);
     }
-    if (m_native_turn_data && !config.ch_only)
-        for (const auto &[suffix, entry] : {std::pair{".osrm.mldgr", "/common/turn_penalty/weight"},
-                                            std::pair{".osrm.hsgr", "/ch/turn_penalty/weight"}})
+
+    std::optional<bool> first_native;
+    for (const auto &[suffix, prefix] :
+         {std::pair{".osrm.hsgr", "/ch"}, std::pair{".osrm.mldgr", "/common"}})
+    {
+        const auto ch_graph = std::string_view(suffix) == ".osrm.hsgr";
+        if ((config.ch_only && !ch_graph) || (config.mld_only && ch_graph))
+            continue;
+        const auto path = config.GetPath(suffix);
+        if (!std::filesystem::exists(path))
+            continue;
+
+        tar::FileReader reader(path, tar::FileReader::VerifyFingerprint);
+        const auto *checksum =
+            ch_graph ? "/ch/connectivity_checksum" : "/mld/connectivity_checksum";
+        if (!reader.HasEntry(checksum))
+            throw util::exception("Missing connectivity checksum in " + path.string());
+
+        const auto penalty = std::string(prefix) + "/turn_penalty";
+        const auto native = reader.HasEntry(penalty + "/weight");
+        if (ch_graph)
         {
-            if (config.ch_only && std::string_view(suffix) == ".osrm.mldgr")
-                continue;
-            const auto path = config.base_path.string() + suffix;
-            if (std::filesystem::exists(path))
-            {
-                tar::FileReader reader(path, tar::FileReader::VerifyFingerprint);
-                if (!reader.HasEntry(entry))
-                    throw util::exception(
-                        "Rebuild both routing graphs with the current preprocessing tools");
-            }
+            const auto duration_only = reader.HasEntry(std::string("/ch/metrics/duration") +
+                                                       contractor::DURATION_EDGE_ARRAY);
+#ifdef DUDELKA_CH_MMAP_ONLY
+            if (!duration_only || !native || reader.HasEntry(penalty + "/duration"))
+                throw util::exception(
+                    "Incompatible CH dataset: rebuild with the duration-only preprocessing tools");
+            if (!m_node_checksum)
+                throw util::exception("Missing edge-based node connectivity checksum; re-extract "
+                                      "or partition before contracting");
+#else
+            if (duration_only)
+                throw util::exception("Duration-only CH datasets require the Dudelka CH build");
+#endif
         }
+        if (first_native && *first_native != native)
+            throw util::exception(
+                "Rebuild both routing graphs with the current preprocessing tools");
+        first_native = native;
+    }
+    m_native_turn_data = first_native.value_or(false);
 }
 
 int Storage::Run(int max_wait, const std::string &dataset_name, bool only_metric)
@@ -377,12 +397,12 @@ std::vector<std::pair<bool, std::filesystem::path>> Storage::GetStaticFiles()
                                  file.second == config.GetPath(".osrm.partition");
                       });
 
-    for (const auto &file : {".osrm.edges",
-                             ".osrm.names",
-                             ".osrm.icd",
-                             ".osrm.tls",
-                             ".osrm.tld",
-                             ".osrm.maneuver_overrides"})
+    if ((config.load_turn_data && !m_native_turn_data) ||
+        (!m_node_checksum && (m_native_turn_data || config.load_turn_data)))
+        files.push_back({IS_REQUIRED, config.GetPath(".osrm.edges")});
+
+    for (const auto &file :
+         {".osrm.names", ".osrm.icd", ".osrm.tls", ".osrm.tld", ".osrm.maneuver_overrides"})
     {
         if (config.IsRequiredConfiguredInput(file))
         {
@@ -411,9 +431,13 @@ std::vector<std::pair<bool, std::filesystem::path>> Storage::GetUpdatableFiles()
         {IS_OPTIONAL, config.GetPath(".osrm.cell_metrics")},
         {IS_OPTIONAL, config.GetPath(".osrm.hsgr")},
         {IS_REQUIRED, config.GetPath(".osrm.datasource_names")},
-        {IS_REQUIRED, config.GetPath(".osrm.geometry")},
-        {IS_REQUIRED, config.GetPath(".osrm.turn_weight_penalties")},
-        {IS_REQUIRED, config.GetPath(".osrm.turn_duration_penalties")}};
+        {IS_REQUIRED, config.GetPath(".osrm.geometry")}};
+
+    if (!m_native_turn_data)
+    {
+        files.push_back({IS_REQUIRED, config.GetPath(".osrm.turn_weight_penalties")});
+        files.push_back({IS_REQUIRED, config.GetPath(".osrm.turn_duration_penalties")});
+    }
 
     if (config.ch_only)
         std::erase_if(files,
@@ -423,6 +447,10 @@ std::vector<std::pair<bool, std::filesystem::path>> Storage::GetUpdatableFiles()
                                  file.second == config.GetPath(".osrm.cell_metrics");
                       });
 
+    if (config.mld_only)
+        std::erase_if(
+            files, [&](const auto &file) { return file.second == config.GetPath(".osrm.hsgr"); });
+
     for (const auto &file : files)
     {
         if (file.first == IS_REQUIRED && !std::filesystem::exists(file.second))
@@ -430,14 +458,6 @@ std::vector<std::pair<bool, std::filesystem::path>> Storage::GetUpdatableFiles()
             throw util::exception("Could not find required file(s): " + std::get<1>(file).string());
         }
     }
-
-    if (m_native_turn_data)
-        std::erase_if(files,
-                      [&](const auto &file)
-                      {
-                          return file.second == config.GetPath(".osrm.turn_weight_penalties") ||
-                                 file.second == config.GetPath(".osrm.turn_duration_penalties");
-                      });
 
     return files;
 }
@@ -492,22 +512,17 @@ void Storage::PopulateLayout(storage::BaseDataLayout &layout,
     {
         if (std::filesystem::exists(file.second))
         {
-            populateLayoutFromFile(
-                file.second,
-                layout,
-                [&](const auto &name)
-                {
-                    if (m_native_turn_data &&
-                        file.second ==
-                            std::filesystem::path(config.base_path.string() + ".osrm.edges") &&
-                        name.starts_with("/common/turn_data/"))
-                        return false;
-                    if ((name.starts_with("/common/turn_data/") ||
-                         name.starts_with("/ch/turn_data/")) &&
-                        !config.IsRequiredConfiguredInput(".osrm.edges"))
-                        return false;
-                    return true;
-                });
+            populateLayoutFromFile(file.second,
+                                   layout,
+                                   [&](const auto &name)
+                                   {
+                                       if (name.starts_with("/common/turn_data/") ||
+                                           name.starts_with("/ch/turn_data/"))
+                                           return config.load_turn_data &&
+                                                  (!m_native_turn_data ||
+                                                   file.second != config.GetPath(".osrm.edges"));
+                                       return true;
+                                   });
         }
     }
 }
@@ -542,18 +557,11 @@ void Storage::PopulateStaticData(const SharedDataIndex &index)
         std::copy(absolute_path.begin(), absolute_path.end(), path_ptr);
     }
 
-    const auto original_turns_path = config.base_path.string() + ".osrm.edges";
     for (const auto &file : GetStaticFiles())
     {
         if (std::filesystem::exists(file.second))
-            populateArchive(
-                index, file.second, !m_native_turn_data || file.second != original_turns_path);
+            populateArchive(index, file.second);
     }
-
-    if (config.IsRequiredConfiguredInput(".osrm.edges") &&
-        index.GetBlockSize("/common/connectivity_checksum") != sizeof(std::uint32_t))
-        throw util::exception("Invalid connectivity checksum in " +
-                              config.GetPath(".osrm.edges").string());
 }
 
 void Storage::PopulateUpdatableData(const SharedDataIndex &index)
@@ -564,29 +572,32 @@ void Storage::PopulateUpdatableData(const SharedDataIndex &index)
         if (std::filesystem::exists(path))
             populateArchive(index, path);
     }
-    for (const auto &[suffix, entry] : {std::pair{".osrm.hsgr", "/ch/connectivity_checksum"},
-                                        std::pair{".osrm.mldgr", "/mld/connectivity_checksum"}})
+    ValidateConnectivity(index);
+}
+
+void Storage::ValidateConnectivity(const SharedDataIndex &index) const
+{
+    if ((m_node_checksum || m_native_turn_data || config.load_turn_data) &&
+        !index.HasBlock(NODE_CONNECTIVITY_CHECKSUM) &&
+        !index.HasBlock("/common/connectivity_checksum"))
+        throw util::exception("Missing edge-based node or original turn connectivity checksum");
+
+    const auto read_checksum = [&](const char *entry)
     {
-        if (config.ch_only && std::string_view(suffix) == ".osrm.mldgr")
+        if (index.GetBlockSize(entry) != sizeof(std::uint32_t) || index.GetBlockEntries(entry) != 1)
+            throw util::exception("Invalid connectivity checksum: " + std::string(entry));
+        return *index.GetBlockPtr<std::uint32_t>(entry);
+    };
+
+    for (const auto *graph : {"/ch/connectivity_checksum", "/mld/connectivity_checksum"})
+    {
+        if (!index.HasBlock(graph))
             continue;
-        const auto path = config.GetPath(suffix);
-        if (!std::filesystem::exists(path))
-            continue;
-        tar::FileReader reader(path, tar::FileReader::VerifyFingerprint);
-        std::uint32_t checksum;
-        reader.ReadInto(entry, checksum);
-        if (config.IsRequiredConfiguredInput(".osrm.edges"))
-        {
-            const auto guidance_checksum =
-                *index.GetBlockPtr<std::uint32_t>("/common/connectivity_checksum");
-            if (checksum != guidance_checksum)
-            {
-                throw util::exception("Connectivity checksum " + std::to_string(checksum) + " in " +
-                                      path.string() + " does not equal to checksum " +
-                                      std::to_string(guidance_checksum) + " in " +
-                                      config.GetPath(".osrm.edges").string());
-            }
-        }
+        const auto checksum = read_checksum(graph);
+        for (const auto *entry : {NODE_CONNECTIVITY_CHECKSUM, "/common/connectivity_checksum"})
+            if (index.HasBlock(entry) && checksum != read_checksum(entry))
+                throw util::exception("Connectivity checksum mismatch between " +
+                                      std::string(graph) + " and " + entry);
     }
 }
 } // namespace osrm::storage

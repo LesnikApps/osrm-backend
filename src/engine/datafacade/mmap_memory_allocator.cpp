@@ -74,6 +74,7 @@ MMapMemoryAllocator::MMapMemoryAllocator(const storage::StorageConfig &config)
         }
     }
     index = storage::SharedDataIndex{std::move(allocated_regions)};
+    storage.ValidateConnectivity(index);
 }
 
 MMapMemoryAllocator::~MMapMemoryAllocator() {}

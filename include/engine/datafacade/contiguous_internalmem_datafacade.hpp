@@ -58,9 +58,7 @@ template <>
 class ContiguousInternalMemoryAlgorithmDataFacade<CH> : public datafacade::AlgorithmDataFacade<CH>
 {
   private:
-    using QueryGraph = util::FilteredGraphView<contractor::QueryGraphView>;
-    using GraphNode = QueryGraph::NodeArrayEntry;
-    using GraphEdge = QueryGraph::EdgeArrayEntry;
+    using QueryGraph = util::FilteredGraphView<contractor::RuntimeQueryGraphView>;
 
     QueryGraph m_query_graph;
 
@@ -78,8 +76,16 @@ class ContiguousInternalMemoryAlgorithmDataFacade<CH> : public datafacade::Algor
         const auto metric = "/ch/metrics/" + metric_name;
         const auto filter_name =
             metric + "/exclude/" + std::to_string(exclude_index) + "/edge_filter";
+        auto graph = storage::make_query_graph_view(index, metric);
         const auto edge_filter = storage::make_vector_view<bool>(index, filter_name);
-        m_query_graph = storage::make_filtered_graph_view(index, metric, edge_filter);
+        if (edge_filter.empty() && index.GetBlockSize(filter_name) == 0)
+        {
+            m_query_graph = QueryGraph{std::move(graph)};
+            return;
+        }
+        if (edge_filter.size() != graph.GetNumberOfEdges())
+            throw util::exception("CH edge filter does not match the edge array");
+        m_query_graph = QueryGraph{std::move(graph), edge_filter};
         if (!m_query_graph.hasEdgeFilter())
             allocator->releaseReadOnlyPages(edge_filter.data(), index.GetBlockSize(filter_name));
     }
@@ -141,7 +147,7 @@ class ContiguousInternalMemoryDataFacadeBase : public BaseDataFacade
 
     extractor::ClassData exclude_mask;
     extractor::ProfileProperties *m_profile_properties;
-    extractor::Datasources *m_datasources;
+    const extractor::Datasources *m_datasources = nullptr;
 
     std::uint32_t m_check_sum;
     std::string_view m_data_timestamp;
@@ -203,6 +209,12 @@ class ContiguousInternalMemoryDataFacadeBase : public BaseDataFacade
             index.GetBlockPtr<extractor::ProfileProperties>("/common/properties");
 
         exclude_mask = m_profile_properties->excludable_classes[exclude_index];
+#ifdef DUDELKA_CH_MMAP_ONLY
+        if (std::string_view(m_profile_properties->GetWeightName()) != "duration" ||
+            m_profile_properties->weight_precision != 1)
+            throw util::exception(
+                "Duration-only CH requires weight_name=duration and weight_precision=1");
+#endif
 
         // We no longer use "/common/connectivity_checksum", as osrm.edges is an optional dataset.
         // Instead, we load the value from the MLD or CH graph, whichever is loaded.
@@ -257,11 +269,27 @@ class ContiguousInternalMemoryDataFacadeBase : public BaseDataFacade
         }
 
         m_turn_weight_penalties = make_turn_weight_view(index, turn_prefix + "/turn_penalty");
+#ifdef DUDELKA_CH_MMAP_ONLY
+        m_turn_duration_penalties = m_turn_weight_penalties;
+        const auto penalty_name = turn_prefix + "/turn_penalty/weight";
+        if (index.GetBlockSize(penalty_name) !=
+                m_turn_weight_penalties.size() * sizeof(TurnPenalty) ||
+            (turn_data && turn_data->GetNumberOfTurns() != m_turn_weight_penalties.size()))
+            throw util::exception("Invalid CH turn penalty array dimensions");
+#else
         m_turn_duration_penalties = make_turn_duration_view(index, turn_prefix + "/turn_penalty");
+#endif
 
         segment_data = make_segment_data_view(index, "/common/segment_data");
 
-        m_datasources = index.GetBlockPtr<extractor::Datasources>("/common/data_sources_names");
+        if (index.HasBlock("/common/data_sources_names/default"))
+        {
+            if (index.GetBlockEntries("/common/data_sources_names/default") != 0 ||
+                index.GetBlockSize("/common/data_sources_names/default") != 0)
+                throw util::exception("Invalid default datasource metadata");
+        }
+        else
+            m_datasources = index.GetBlockPtr<extractor::Datasources>("/common/data_sources_names");
 
         if (isIndexed(index, "/common/intersection_bearings"))
         {
@@ -487,7 +515,12 @@ class ContiguousInternalMemoryDataFacadeBase : public BaseDataFacade
     }
 
     std::string_view GetDatasourceName(const DatasourceID id) const override final
-    { return m_datasources->GetSourceName(id); }
+    {
+        if (m_datasources)
+            return m_datasources->GetSourceName(id);
+        return id == 0 ? std::string_view{extractor::Datasources::DEFAULT_NAME}
+                       : std::string_view{};
+    }
 
     bool GetContinueStraightDefault() const override final
     { return m_profile_properties->continue_straight_at_waypoint; }

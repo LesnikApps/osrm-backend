@@ -375,7 +375,8 @@ int Extractor::run(ScriptingEnvironment &scripting_environment)
 
     TIMER_STOP(rtree);
 
-    files::writeNodeData(config.GetPath(".osrm.ebg_nodes"), edge_based_nodes_container);
+    files::writeNodeData(
+        config.GetPath(".osrm.ebg_nodes"), edge_based_nodes_container, ebg_connectivity_checksum);
 
     util::Log() << "Processed " << edge_count << " edges";
 

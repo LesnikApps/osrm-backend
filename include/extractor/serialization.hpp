@@ -96,10 +96,25 @@ inline void write(storage::tar::FileWriter &writer,
 
 // read/write for datasources file
 inline void read(storage::tar::FileReader &reader, const std::string &name, Datasources &sources)
-{ reader.ReadInto(name, sources); }
+{
+    if (reader.HasEntry(name + "/default"))
+    {
+        if (reader.ReadElementCount64(name + "/default") != 0)
+            throw util::exception("Invalid default datasource metadata");
+        sources = Datasources{};
+        sources.SetSourceName(0, Datasources::DEFAULT_NAME);
+    }
+    else
+        reader.ReadInto(name, sources);
+}
 
 inline void write(storage::tar::FileWriter &writer, const std::string &name, Datasources &sources)
 {
+    if (sources.HasOnlyDefaultSource())
+    {
+        storage::serialization::write(writer, name + "/default", std::vector<char>{});
+        return;
+    }
     writer.WriteElementCount64(name, 1);
     writer.WriteFrom(name, sources);
 }

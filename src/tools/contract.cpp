@@ -1,4 +1,6 @@
+#include "contractor/metric_validation.hpp"
 #include "contractor/query_graph.hpp"
+#include "extractor/files.hpp"
 #include "storage/io.hpp"
 #include "storage/storage.hpp"
 #include "storage/storage_config.hpp"
@@ -14,6 +16,7 @@
 #include <boost/program_options.hpp>
 #include <boost/program_options/errors.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <filesystem>
@@ -21,6 +24,7 @@
 #include <iterator>
 #include <new>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -45,11 +49,16 @@ void reportWeightDurationMismatches(const std::filesystem::path &path)
 {
     storage::TarDataLayout layout;
     constexpr std::string_view edge_array_suffix = "/contracted_graph/edge_array";
-    storage::populateLayoutFromFile(
-        path,
-        layout,
-        [&](const std::string &name)
-        { return name.starts_with("/ch/metrics/") && name.ends_with(edge_array_suffix); });
+    constexpr std::string_view duration_edge_array_suffix = contractor::DURATION_EDGE_ARRAY;
+    storage::populateLayoutFromFile(path,
+                                    layout,
+                                    [&](const std::string &name)
+                                    {
+                                        return (name.starts_with("/ch/metrics/") &&
+                                                (name.ends_with(edge_array_suffix) ||
+                                                 name.ends_with(duration_edge_array_suffix))) ||
+                                               name.starts_with("/ch/turn_penalty/");
+                                    });
     std::vector<std::string> metrics;
     layout.List("/ch/metrics/", std::back_inserter(metrics));
     if (metrics.empty())
@@ -57,38 +66,96 @@ void reportWeightDurationMismatches(const std::filesystem::path &path)
 
     boost::iostreams::mapped_file_source mapping;
     const auto mapped = util::mmapFile<char>(path, mapping);
-    using Edge = contractor::QueryGraphView::EdgeArrayEntry;
-    struct EdgeCounts
+    const auto get_array = [&]<typename T>(const std::string &name)
     {
-        std::size_t total = 0;
-        std::size_t mismatches = 0;
+        const auto size = layout.GetBlockSize(name);
+        const auto count = layout.GetBlockEntries(name);
+        if (size % sizeof(T) != 0 || size / sizeof(T) != count)
+            throw util::exception("Invalid array in " + path.string() + " " + name);
+        return std::span{
+            static_cast<const T *>(layout.GetBlockPtr(const_cast<char *>(mapped.data()), name)),
+            count};
     };
 
     for (const auto &metric : metrics)
     {
-        const auto name = metric + std::string(edge_array_suffix);
-        const auto size = layout.GetBlockSize(name);
-        const auto count = layout.GetBlockEntries(name);
-        if (size % sizeof(Edge) != 0 || size / sizeof(Edge) != count)
-            throw util::exception("Invalid CH edge array in " + path.string() + " " + name);
-
-        const auto *edges =
-            static_cast<const Edge *>(layout.GetBlockPtr(const_cast<char *>(mapped.data()), name));
-        std::array<EdgeCounts, 2> counts{};
-        for (std::size_t index = 0; index < count; ++index)
+        const auto duration_edges = metric + std::string(duration_edge_array_suffix);
+        std::array<contractor::MetricCounts, 2> counts{};
+        const auto tally = [&](const auto &edges)
         {
-            const auto &data = edges[index].data;
-            auto &category = counts[data.shortcut];
-            ++category.total;
-            category.mismatches +=
-                osrm::from_alias<EdgeWeight::value_type>(data.weight) != data.duration;
-        }
+            for (const auto &edge : edges)
+            {
+                const auto &data = edge.data;
+                auto &category = counts[data.shortcut];
+                ++category.total;
+                category.invalid_weights += data.weight == INVALID_EDGE_WEIGHT;
+                category.invalid_durations += data.GetDuration() == INVALID_EDGE_DURATION;
+                category.mismatches +=
+                    osrm::alias_cast<EdgeDuration>(data.weight) != data.GetDuration();
+            }
+        };
+        if (layout.HasBlock(duration_edges))
+            tally(get_array.template operator()<contractor::DurationGraphView::EdgeArrayEntry>(
+                duration_edges));
+        else
+            tally(get_array.template operator()<contractor::QueryGraphView::EdgeArrayEntry>(
+                metric + std::string(edge_array_suffix)));
 
         std::cout << metric.substr(std::string_view("/ch/metrics/").size()) << '\n'
                   << "  Original edges with unequal weight and duration: " << counts[0].mismatches
-                  << " / " << counts[0].total << '\n'
+                  << " / " << counts[0].total
+                  << " (invalid weight/duration: " << counts[0].invalid_weights << '/'
+                  << counts[0].invalid_durations << ")\n"
                   << "  Shortcuts with unequal weight and duration: " << counts[1].mismatches
-                  << " / " << counts[1].total << '\n';
+                  << " / " << counts[1].total
+                  << " (invalid weight/duration: " << counts[1].invalid_weights << '/'
+                  << counts[1].invalid_durations << ")\n";
+    }
+
+    const auto report_penalties =
+        [](std::string_view kind, const auto &weights, const auto &durations)
+    {
+        if (weights.size() != durations.size())
+            throw util::exception("Different turn penalty array lengths");
+        std::size_t mismatches = 0;
+        for (std::size_t i = 0; i < weights.size(); ++i)
+            mismatches += weights[i] != durations[i];
+        std::cout << "  " << kind << " turns with unequal weight and duration: " << mismatches
+                  << " / " << weights.size() << " (invalid weight/duration: "
+                  << std::ranges::count(weights, INVALID_TURN_PENALTY) << '/'
+                  << std::ranges::count(durations, INVALID_TURN_PENALTY) << ")\n";
+    };
+    if (layout.HasBlock("/ch/turn_penalty/weight"))
+    {
+        const auto weights = get_array.template operator()<TurnPenalty>("/ch/turn_penalty/weight");
+        const auto durations =
+            layout.HasBlock("/ch/turn_penalty/duration")
+                ? get_array.template operator()<TurnPenalty>("/ch/turn_penalty/duration")
+                : weights;
+        report_penalties("Query", weights, durations);
+    }
+
+    auto turn_weights = path;
+    turn_weights.replace_extension(".turn_weight_penalties");
+    auto turn_durations = path;
+    turn_durations.replace_extension(".turn_duration_penalties");
+    if (std::filesystem::exists(turn_weights) && std::filesystem::exists(turn_durations))
+    {
+        std::vector<TurnPenalty> weights, durations;
+        osrm::extractor::files::readTurnWeightPenalty(turn_weights, weights);
+        osrm::extractor::files::readTurnDurationPenalty(turn_durations, durations);
+        report_penalties("Preprocessing", weights, durations);
+    }
+
+    auto geometry = path;
+    geometry.replace_extension(".geometry");
+    if (std::filesystem::exists(geometry))
+    {
+        const auto counts = contractor::checkSegmentMetrics(geometry);
+        std::cout << "  Directed segments with unequal weight and duration: " << counts.mismatches
+                  << " / " << counts.total
+                  << " (invalid weight/duration: " << counts.invalid_weights << '/'
+                  << counts.invalid_durations << ")\n";
     }
 }
 } // namespace

@@ -39,6 +39,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 namespace osrm::storage
 {
+inline constexpr auto NODE_CONNECTIVITY_CHECKSUM = "/common/ebg_node_data/connectivity_checksum";
 
 void populateLayoutFromFile(const std::filesystem::path &path,
                             storage::BaseDataLayout &layout,
@@ -52,6 +53,7 @@ class Storage
     int Run(int max_wait, const std::string &name, bool only_metric);
     void PopulateStaticData(const SharedDataIndex &index);
     void PopulateUpdatableData(const SharedDataIndex &index);
+    void ValidateConnectivity(const SharedDataIndex &index) const;
     void PopulateLayout(storage::BaseDataLayout &layout,
                         const std::vector<std::pair<bool, std::filesystem::path>> &files);
     std::string PopulateLayoutWithRTree(storage::BaseDataLayout &layout);
@@ -61,7 +63,8 @@ class Storage
 
   private:
     StorageConfig config;
-    bool m_native_turn_data;
+    bool m_native_turn_data = false;
+    bool m_node_checksum = false;
 };
 } // namespace osrm::storage
 

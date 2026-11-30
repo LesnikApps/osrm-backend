@@ -70,9 +70,19 @@ template <storage::Ownership Ownership> class TurnDataContainerImpl
 
     TurnBearing GetPostTurnBearing(const EdgeID id) const { return post_turn_bearings[id]; }
 
-    LaneDataID GetLaneDataID(const EdgeID id) const { return lane_data_ids[id]; }
+    LaneDataID GetLaneDataID(const EdgeID id) const
+    { return lane_data_ids.empty() ? INVALID_LANE_DATAID : lane_data_ids[id]; }
 
-    bool HasLaneData(const EdgeID id) const { return INVALID_LANE_DATAID != lane_data_ids[id]; }
+    bool HasLaneData(const EdgeID id) const { return INVALID_LANE_DATAID != GetLaneDataID(id); }
+
+    void ElideInvalidLaneIDs()
+        requires(Ownership == storage::Ownership::Container)
+    {
+        if (std::all_of(lane_data_ids.begin(),
+                        lane_data_ids.end(),
+                        [](const auto id) { return id == INVALID_LANE_DATAID; }))
+            lane_data_ids.clear();
+    }
 
     guidance::TurnInstruction GetTurnInstruction(const EdgeID id) const
     { return turn_instructions[id]; }

@@ -31,6 +31,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "storage/io_config.hpp"
 #include "osrm/datasets.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <istream>
 #include <set>
@@ -47,7 +48,6 @@ GetRequiredFiles(const std::vector<storage::FeatureDataset> &disabled_feature_da
     std::set<std::filesystem::path> required{
         ".osrm.datasource_names",
         ".osrm.ebg_nodes",
-        ".osrm.edges",
         ".osrm.fileIndex",
         ".osrm.geometry",
         ".osrm.icd",
@@ -59,8 +59,6 @@ GetRequiredFiles(const std::vector<storage::FeatureDataset> &disabled_feature_da
         ".osrm.timestamp",
         ".osrm.tld",
         ".osrm.tls",
-        ".osrm.turn_duration_penalties",
-        ".osrm.turn_weight_penalties",
     };
 
     for (const auto &to_disable : disabled_feature_dataset)
@@ -74,8 +72,7 @@ GetRequiredFiles(const std::vector<storage::FeatureDataset> &disabled_feature_da
             }
             break;
         case FeatureDataset::ROUTE_GEOMETRY:
-            for (const auto &dataset :
-                 {".osrm.edges", ".osrm.icd", ".osrm.names", ".osrm.tld", ".osrm.tls"})
+            for (const auto &dataset : {".osrm.icd", ".osrm.names", ".osrm.tld", ".osrm.tls"})
             {
                 required.erase(dataset);
             }
@@ -88,7 +85,6 @@ GetRequiredFiles(const std::vector<storage::FeatureDataset> &disabled_feature_da
     }
 
     return std::vector<std::filesystem::path>(required.begin(), required.end());
-    ;
 }
 
 /**
@@ -100,6 +96,8 @@ struct StorageConfig final : IOConfig
 {
     // Query-side filter only; does not alter any serialized file or preprocessing output.
     bool ch_only = false;
+    bool mld_only = false;
+    bool load_turn_data;
 
     StorageConfig(const std::filesystem::path &base,
                   const std::vector<storage::FeatureDataset> &disabled_feature_datasets_ = {})
@@ -113,10 +111,16 @@ struct StorageConfig final : IOConfig
                     ".osrm.cell_metrics",
                     ".osrm.mldgr",
                     ".osrm.partition",
+                    ".osrm.edges",
+                    ".osrm.turn_duration_penalties",
+                    ".osrm.turn_weight_penalties",
                     ".osrm.openareas",
                     ".osrm.openareas.ramIndex",
                     ".osrm.openareas.fileIndex"},
-                   {})
+                   {}),
+          load_turn_data(
+              std::ranges::find(disabled_feature_datasets_, FeatureDataset::ROUTE_GEOMETRY) ==
+              disabled_feature_datasets_.end())
     {
     }
 };

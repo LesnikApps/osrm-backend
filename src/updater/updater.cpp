@@ -397,7 +397,7 @@ void saveDatasourcesNames(const UpdaterConfig &config)
 {
     extractor::Datasources sources;
     DatasourceID source = 0;
-    sources.SetSourceName(source, "lua profile");
+    sources.SetSourceName(source, extractor::Datasources::DEFAULT_NAME);
     source++;
 
     // Only write the filename, without path or extension.

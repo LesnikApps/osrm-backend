@@ -1,7 +1,7 @@
 #ifndef OSRM_ENGINE_DATAFACADE_ALGORITHM_DATAFACADE_HPP
 #define OSRM_ENGINE_DATAFACADE_ALGORITHM_DATAFACADE_HPP
 
-#include "contractor/query_edge.hpp"
+#include "contractor/query_graph.hpp"
 #include "customizer/edge_based_graph.hpp"
 #include "extractor/edge_based_edge.hpp"
 #include "engine/algorithm.hpp"
@@ -25,7 +25,7 @@ template <typename AlgorithmT> class AlgorithmDataFacade;
 template <> class AlgorithmDataFacade<CH>
 {
   public:
-    using EdgeData = contractor::QueryEdge::EdgeData;
+    using EdgeData = decltype(contractor::RuntimeQueryGraphView::EdgeArrayEntry::data);
     using EdgeRange = util::filtered_range<EdgeID, util::vector_view<bool>>;
 
     virtual ~AlgorithmDataFacade() = default;
