@@ -176,18 +176,6 @@ inline void initializeHeap(SearchEngineData<Algorithm> &engine_working_data,
     engine_working_data.InitializeOrClearFirstThreadLocalStorage(nodes_number);
 }
 
-#ifndef DUDELKA_CH_MMAP_ONLY
-template <>
-inline void initializeHeap<mld::Algorithm>(SearchEngineData<mld::Algorithm> &engine_working_data,
-                                           const DataFacade<mld::Algorithm> &facade)
-{
-
-    const auto nodes_number = facade.GetNumberOfNodes();
-    const auto border_nodes_number = facade.GetMaxBorderNodeID() + 1;
-    engine_working_data.InitializeOrClearFirstThreadLocalStorage(nodes_number, border_nodes_number);
-    engine_working_data.InitializeUnpackingCache(nodes_number, facade.GetNumberOfEdges());
-}
-#endif
 
 PackedRouteResult
 constructPackedRoute(const std::vector<PhantomNodeCandidates> &waypoint_candidates,

@@ -63,14 +63,14 @@ BOOST_AUTO_TEST_CASE(test_ch)
     OSRM osrm{config};
 }
 
-BOOST_AUTO_TEST_CASE(test_mld)
+BOOST_AUTO_TEST_CASE(rejects_mld_even_with_mld_data)
 {
     using namespace osrm;
     EngineConfig config;
     config.use_shared_memory = false;
     config.storage_config = storage::StorageConfig(OSRM_TEST_DATA_DIR "/mld/monaco.osrm");
     config.algorithm = EngineConfig::Algorithm::MLD;
-    OSRM osrm{config};
+    BOOST_CHECK_THROW(OSRM{config}, osrm::exception);
 }
 
 BOOST_FIXTURE_TEST_CASE(rejects_malformed_node_connectivity_checksum, DirectLoadFixture)

@@ -33,11 +33,12 @@ try
     // Configure based on a .osrm base path, and no datasets in shared mem from osrm-datastore
     EngineConfig config;
     config.storage_config = {argv[1]};
-    config.algorithm = (argc > 2 && std::string{argv[2]} == "mld") ? EngineConfig::Algorithm::MLD
-                                                                   : EngineConfig::Algorithm::CH;
+    if (argc > 2 && std::string{argv[2]} != "ch")
+        throw std::invalid_argument("Only CH routing is supported");
+    config.algorithm = EngineConfig::Algorithm::CH;
     config.use_shared_memory = false;
 
-    // Routing machine with several services (such as Route, Table, Nearest, Trip, Match)
+    // Routing machine with several services (such as Route, Table, Nearest, Trip)
     OSRM osrm{config};
 
     struct Benchmark
@@ -93,12 +94,6 @@ try
          RouteParameters::OverviewType::Full,
          true,
          std::nullopt},
-        {"1000 routes, 2 coordinates, 3 alternatives, overview=full, steps=true",
-         {{FloatLongitude{7.437602352715465}, FloatLatitude{43.75030522209604}},
-          {FloatLongitude{7.412303912230966}, FloatLatitude{43.72851046529198}}},
-         RouteParameters::OverviewType::Full,
-         true,
-         3},
         {"1000 routes, 3 coordinates, no alternatives, overview=false, steps=false",
          {{FloatLongitude{7.437602352715465}, FloatLatitude{43.75030522209604}},
           {FloatLongitude{7.421844922513342}, FloatLatitude{43.73690777888953}},
@@ -106,12 +101,6 @@ try
          RouteParameters::OverviewType::False,
          false,
          std::nullopt},
-        {"1000 routes, 2 coordinates, 3 alternatives, overview=false, steps=false",
-         {{FloatLongitude{7.437602352715465}, FloatLatitude{43.75030522209604}},
-          {FloatLongitude{7.412303912230966}, FloatLatitude{43.72851046529198}}},
-         RouteParameters::OverviewType::False,
-         false,
-         3},
 
     };
 
