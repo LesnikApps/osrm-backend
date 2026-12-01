@@ -548,15 +548,6 @@ void readRawNBGraph(const std::filesystem::path &path,
 }
 
 template <typename StringTableT>
-void readNames(const std::filesystem::path &path, StringTableT &table)
-{
-    const auto fingerprint = storage::tar::FileReader::VerifyFingerprint;
-    storage::tar::FileReader reader{path, fingerprint};
-
-    serialization::read(reader, "/common/names", table);
-}
-
-template <typename StringTableT>
 void writeNames(const std::filesystem::path &path, const StringTableT &table)
 {
     const auto fingerprint = storage::tar::FileWriter::GenerateFingerprint;

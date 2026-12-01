@@ -218,6 +218,10 @@ Storage::Storage(StorageConfig config_) : config(std::move(config_))
         tar::FileReader reader(config.GetPath(".osrm.ebg_nodes"),
                                tar::FileReader::VerifyFingerprint);
         m_node_checksum = reader.HasEntry(NODE_CONNECTIVITY_CHECKSUM);
+#ifndef DUDELKA_CH_MMAP_ONLY
+        m_has_routing_annotations = reader.HasEntry(std::string("/common/ebg_node_data") +
+                                                    extractor::RoutingEdgeAnnotation::ENTRY);
+#endif
     }
 
     std::optional<bool> first_native;
@@ -402,8 +406,12 @@ std::vector<std::pair<bool, std::filesystem::path>> Storage::GetStaticFiles()
         (!m_node_checksum && (m_native_turn_data || config.load_turn_data)))
         files.push_back({IS_REQUIRED, config.GetPath(".osrm.edges")});
 
-    for (const auto &file :
-         {".osrm.names", ".osrm.icd", ".osrm.tls", ".osrm.tld", ".osrm.maneuver_overrides"})
+#ifndef DUDELKA_CH_MMAP_ONLY
+    if (config.load_turn_data && !m_has_routing_annotations)
+        files.emplace_back(IS_REQUIRED, config.GetPath(".osrm.names"));
+#endif
+
+    for (const auto &file : {".osrm.icd", ".osrm.tls", ".osrm.tld", ".osrm.maneuver_overrides"})
     {
         if (config.IsRequiredConfiguredInput(file))
         {

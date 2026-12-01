@@ -14,11 +14,25 @@
 #include "util/typedefs.hpp"
 #include "util/vector_view.hpp"
 
+#include <map>
+
 namespace osrm::extractor
 {
 
 class Extractor;
 class EdgeBasedGraphFactory;
+
+struct RoutingEdgeAnnotation
+{
+    static constexpr auto ENTRY = "/routing_annotations";
+
+    ClassData classes;
+    std::uint8_t mode_and_driving_side;
+
+    TravelMode getTravelMode() const { return mode_and_driving_side & 0x0f; }
+    bool isLeftHandDriving() const { return (mode_and_driving_side & 0x10) != 0; }
+};
+static_assert(sizeof(RoutingEdgeAnnotation) == 2);
 
 namespace detail
 {
@@ -59,24 +73,30 @@ template <storage::Ownership Ownership> class EdgeBasedNodeDataContainerImpl
     }
 
     EdgeBasedNodeDataContainerImpl(Vector<EdgeBasedNode> nodes,
-                                   Vector<NodeBasedEdgeAnnotation> annotation_data)
-        : nodes(std::move(nodes)), annotation_data(std::move(annotation_data))
+                                   Vector<NodeBasedEdgeAnnotation> annotation_data,
+                                   Vector<RoutingEdgeAnnotation> routing_annotations = {})
+        : nodes(std::move(nodes)), annotation_data(std::move(annotation_data)),
+          routing_annotations(std::move(routing_annotations))
     {
     }
 
     EdgeBasedNodeDataContainerImpl(Vector<std::uint64_t> packed,
-                                   Vector<NodeBasedEdgeAnnotation> annotations)
+                                   Vector<NodeBasedEdgeAnnotation> annotations,
+                                   Vector<RoutingEdgeAnnotation> routing_annotations)
         requires(Ownership == storage::Ownership::View)
-        : annotation_data(std::move(annotations)), packed_nodes(std::move(packed))
+        : annotation_data(std::move(annotations)),
+          routing_annotations(std::move(routing_annotations)), packed_nodes(std::move(packed))
     {
     }
 
     EdgeBasedNodeDataContainerImpl(CompactEdgeBasedNodesView compact,
-                                   Vector<NodeBasedEdgeAnnotation> annotations)
+                                   Vector<NodeBasedEdgeAnnotation> annotations,
+                                   Vector<RoutingEdgeAnnotation> routing_annotations)
         requires(Ownership == storage::Ownership::View)
-        : annotation_data(std::move(annotations)), m_compact_nodes(compact)
+        : annotation_data(std::move(annotations)),
+          routing_annotations(std::move(routing_annotations)), m_compact_nodes(compact)
     {
-        if (annotation_data.size() != 1)
+        if (NumberOfAnnotations() != 1)
             throw util::exception("Compact edge-based nodes require one shared annotation");
     }
 
@@ -97,10 +117,20 @@ template <storage::Ownership Ownership> class EdgeBasedNodeDataContainerImpl
     }
 
     TravelMode GetTravelMode(const NodeID node_id) const
-    { return getNodeAnnotation(node_id).travel_mode; }
+    {
+        const auto id = getAnnotationID(node_id);
+        if (!routing_annotations.empty())
+            return routing_annotations[id].getTravelMode();
+        return annotation_data[id].travel_mode;
+    }
 
     bool IsLeftHandDriving(const NodeID node_id) const
-    { return getNodeAnnotation(node_id).is_left_hand_driving; }
+    {
+        const auto id = getAnnotationID(node_id);
+        if (!routing_annotations.empty())
+            return routing_annotations[id].isLeftHandDriving();
+        return annotation_data[id].is_left_hand_driving;
+    }
 
     bool IsSegregated(const NodeID node_id) const
     {
@@ -111,10 +141,21 @@ template <storage::Ownership Ownership> class EdgeBasedNodeDataContainerImpl
     }
 
     StringViewID GetNameID(const NodeID node_id) const
-    { return getNodeAnnotation(node_id).string_view_id; }
+    {
+        if (!routing_annotations.empty())
+            return EMPTY_STRINGVIEWID;
+        return annotation_data[getAnnotationID(node_id)].string_view_id;
+    }
+
+    bool hasRoutingAnnotations() const { return !routing_annotations.empty(); }
 
     ClassData GetClassData(const NodeID node_id) const
-    { return getNodeAnnotation(node_id).classes; }
+    {
+        const auto id = getAnnotationID(node_id);
+        if (!routing_annotations.empty())
+            return routing_annotations[id].classes;
+        return annotation_data[id].classes;
+    }
 
     friend void serialization::read<Ownership>(storage::tar::FileReader &reader,
                                                const std::string &name,
@@ -128,6 +169,30 @@ template <storage::Ownership Ownership> class EdgeBasedNodeDataContainerImpl
         requires(Ownership == storage::Ownership::Container)
     { util::inplacePermutation(nodes.begin(), nodes.end(), permutation); }
 
+    void discardPreprocessingAnnotations()
+        requires(Ownership == storage::Ownership::Container)
+    {
+        BOOST_ASSERT(routing_annotations.empty());
+        BOOST_ASSERT(packed_nodes.empty());
+        std::map<std::pair<ClassData, std::uint8_t>, AnnotationID> annotation_ids;
+        std::vector<AnnotationID> remap;
+        remap.reserve(annotation_data.size());
+        for (const auto &annotation : annotation_data)
+        {
+            const auto classes = annotation.classes;
+            const auto flags = static_cast<std::uint8_t>(
+                annotation.travel_mode | (unsigned(annotation.is_left_hand_driving) << 4));
+            const auto [it, inserted] =
+                annotation_ids.try_emplace({classes, flags}, routing_annotations.size());
+            if (inserted)
+                routing_annotations.push_back({classes, flags});
+            remap.push_back(it->second);
+        }
+        for (auto &node : nodes)
+            node.annotation_id = remap[node.annotation_id];
+        Vector<NodeBasedEdgeAnnotation>().swap(annotation_data);
+    }
+
     NodeID NumberOfNodes() const
     {
         if constexpr (Ownership == storage::Ownership::View)
@@ -138,7 +203,8 @@ template <storage::Ownership Ownership> class EdgeBasedNodeDataContainerImpl
 
     // the number of annotations differs from the number of nodes, since annotations can be shared
     // between a large set of nodes
-    AnnotationID NumberOfAnnotations() const { return annotation_data.size(); }
+    AnnotationID NumberOfAnnotations() const
+    { return annotation_data.size() + routing_annotations.size(); }
 
     EdgeBasedNode GetNode(const NodeID node_id) const
     {
@@ -160,16 +226,17 @@ template <storage::Ownership Ownership> class EdgeBasedNodeDataContainerImpl
     { return annotation_data[annotation]; }
 
   private:
-    const NodeBasedEdgeAnnotation &getNodeAnnotation(NodeID node_id) const
+    AnnotationID getAnnotationID(NodeID node_id) const
     {
         if constexpr (Ownership == storage::Ownership::View)
             if (m_compact_nodes.isBound())
-                return annotation_data[0];
-        return annotation_data[GetNode(node_id).annotation_id];
+                return 0;
+        return GetNode(node_id).annotation_id;
     }
 
     Vector<EdgeBasedNode> nodes;
     Vector<NodeBasedEdgeAnnotation> annotation_data;
+    Vector<RoutingEdgeAnnotation> routing_annotations;
     Vector<std::uint64_t> packed_nodes;
     CompactEdgeBasedNodesView m_compact_nodes;
 };

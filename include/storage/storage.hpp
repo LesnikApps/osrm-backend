@@ -65,6 +65,9 @@ class Storage
     StorageConfig config;
     bool m_native_turn_data = false;
     bool m_node_checksum = false;
+#ifndef DUDELKA_CH_MMAP_ONLY
+    bool m_has_routing_annotations = false;
+#endif
 };
 } // namespace osrm::storage
 

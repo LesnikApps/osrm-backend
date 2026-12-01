@@ -1,10 +1,8 @@
 #include "extractor/extraction_containers.hpp"
 #include "extractor/extraction_segment.hpp"
 #include "extractor/extraction_way.hpp"
-#include "extractor/files.hpp"
 #include "extractor/heap_pages.hpp"
 #include "extractor/restriction.hpp"
-#include "extractor/serialization.hpp"
 #include "extractor/string_table.hpp"
 #include "util/coordinate_calculation.hpp"
 #include "util/integer_range.hpp"
@@ -423,7 +421,6 @@ void ExtractionContainers::restoreEdges()
  *
  */
 void ExtractionContainers::PrepareData(ScriptingEnvironment &scripting_environment,
-                                       const std::string &name_file_name,
                                        NodeLocationIndex *locations,
                                        RecordSpool<NodeBasedEdge> &prepared_edges)
 {
@@ -445,21 +442,12 @@ void ExtractionContainers::PrepareData(ScriptingEnvironment &scripting_environme
 
     PrepareManeuverOverrides(maneuver_override_ways);
     PrepareRestrictions(restriction_ways);
-    WriteCharData(name_file_name);
 }
 
-void ExtractionContainers::WriteCharData(const std::string &file_name)
+StringTable ExtractionContainers::getStringTable() const
 {
-    util::UnbufferedLog log;
-    log << "writing street name index ... ";
-    TIMER_START(write_index);
-
-    files::writeNames(file_name,
-                      StringTable{StringTable::IndexedData(
-                          name_offsets.begin(), name_offsets.end(), name_char_data.begin())});
-
-    TIMER_STOP(write_index);
-    log << "ok, after " << TIMER_SEC(write_index) << "s";
+    return StringTable{
+        StringTable::IndexedData(name_offsets.begin(), name_offsets.end(), name_char_data.begin())};
 }
 
 void ExtractionContainers::checkUsedNodeCount(std::size_t original_used_count)

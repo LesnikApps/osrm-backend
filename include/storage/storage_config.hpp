@@ -52,7 +52,6 @@ GetRequiredFiles(const std::vector<storage::FeatureDataset> &disabled_feature_da
         ".osrm.geometry",
         ".osrm.icd",
         ".osrm.maneuver_overrides",
-        ".osrm.names",
         ".osrm.nbg_nodes",
         ".osrm.properties",
         ".osrm.ramIndex",
@@ -72,7 +71,7 @@ GetRequiredFiles(const std::vector<storage::FeatureDataset> &disabled_feature_da
             }
             break;
         case FeatureDataset::ROUTE_GEOMETRY:
-            for (const auto &dataset : {".osrm.icd", ".osrm.names", ".osrm.tld", ".osrm.tls"})
+            for (const auto &dataset : {".osrm.icd", ".osrm.tld", ".osrm.tls"})
             {
                 required.erase(dataset);
             }
@@ -114,6 +113,9 @@ struct StorageConfig final : IOConfig
                     ".osrm.edges",
                     ".osrm.turn_duration_penalties",
                     ".osrm.turn_weight_penalties",
+#ifndef DUDELKA_CH_MMAP_ONLY
+                    ".osrm.names",
+#endif
                     ".osrm.openareas",
                     ".osrm.openareas.ramIndex",
                     ".osrm.openareas.fileIndex"},

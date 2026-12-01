@@ -408,8 +408,10 @@ class RouteAPI : public BaseAPI
                 util::Log(logDEBUG) << "Assembling steps " << std::endl;
                 if (parameters.steps)
                 {
+#ifndef DUDELKA_CH_MMAP_ONLY
                     leg.summary = guidance::assembleSummary(
                         facade, path_data, phantoms.target_phantom, reversed_target);
+#endif
 
                     auto steps = guidance::assembleSteps(BaseAPI::facade,
                                                          path_data,

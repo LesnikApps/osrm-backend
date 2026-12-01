@@ -18,11 +18,6 @@ template <storage::Ownership Ownership> class StringTableImpl;
 namespace serialization
 {
 template <storage::Ownership Ownership>
-inline void read(storage::tar::FileReader &reader,
-                 const std::string &name,
-                 detail::StringTableImpl<Ownership> &index_data);
-
-template <storage::Ownership Ownership>
 inline void write(storage::tar::FileWriter &writer,
                   const std::string &name,
                   const detail::StringTableImpl<Ownership> &index_data);
@@ -30,9 +25,8 @@ inline void write(storage::tar::FileWriter &writer,
 
 namespace detail
 {
-// This class provides a limited view over all the string data we serialize out.
-// The following functions are a subset of what is available.
-// See the data facades for they provide full access to this serialized string data.
+// The extractor uses these strings for name-sensitive preprocessing. Developer builds
+// also serialize them for the guidance regression tests.
 // Way string data is stored in blocks based on `id` as follows:
 //
 // | name | destination | pronunciation | ref | exits
@@ -97,10 +91,6 @@ template <storage::Ownership Ownership> class StringTableImpl
         const constexpr auto OFFSET_PRONUNCIATION = 2u;
         return indexed_data.at(id + OFFSET_PRONUNCIATION);
     }
-
-    friend void serialization::read<Ownership>(storage::tar::FileReader &reader,
-                                               const std::string &name,
-                                               StringTableImpl &index_data);
 
     friend void serialization::write<Ownership>(storage::tar::FileWriter &writer,
                                                 const std::string &name,

@@ -8,6 +8,7 @@
 #include "extractor/record_spool.hpp"
 #include "extractor/restriction.hpp"
 #include "extractor/scripting_environment.hpp"
+#include "extractor/string_table.hpp"
 
 #include "storage/tar_fwd.hpp"
 
@@ -39,8 +40,6 @@ class ExtractionContainers
     void PrepareRestrictions(const ReferencedWays &restriction_ways);
     void PrepareEdges(ScriptingEnvironment &scripting_environment,
                       RecordSpool<NodeBasedEdge> &prepared_edges);
-
-    void WriteCharData(const std::string &file_name);
 
     void restoreEdges();
 
@@ -84,8 +83,9 @@ class ExtractionContainers
     void appendEdge(const InternalExtractorEdge &edge) { m_edge_spool.append(edge); }
     bool hasEdges() const { return !m_edge_spool.empty(); }
 
+    StringTable getStringTable() const;
+
     void PrepareData(ScriptingEnvironment &scripting_environment,
-                     const std::string &names_data_path,
                      NodeLocationIndex *locations,
                      RecordSpool<NodeBasedEdge> &prepared_edges);
 };

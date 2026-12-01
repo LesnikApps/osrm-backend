@@ -1,4 +1,5 @@
 > Dudelka supports Route, Nearest, Table and Trip only. Match, Tile and alternative route search are not available. Some upstream examples below are retained as reference.
+> Production Dudelka returns an empty `name` for waypoints and steps, and an empty leg `summary`. It omits the optional street reference, pronunciation, rotary name, destination and exit fields.
 
 # OSRM HTTP server
 

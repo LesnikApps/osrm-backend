@@ -5,6 +5,55 @@ Upstream baseline: `8a8f4d6dea9f985a7932ca33e39fee51bd965317` (master,
 November release format. Rebuild both regional graphs from source using a
 matched tools and runtime image.
 
+## Street names and road references
+
+The production extractor keeps the profile's street strings in memory for
+parallel-edge selection, graph compression, intersection classification and
+turn guidance. It discards the table after turn guidance and removes any
+stale `.osrm.names` file from the output directory. The edge-based node archive
+deduplicates the remaining annotations by class mask, travel mode and driving
+side. Its `/common/ebg_node_data/routing_annotations` records are two bytes each.
+Lane descriptions used during extraction are already represented in the turn
+lane data. Partitioning carries the reduced annotations through node reordering.
+
+The production router reads both annotation layouts and ignores legacy name
+archives. Waypoints and steps have empty `name` strings, and route legs have an
+empty `summary`. Optional `ref`, `pronunciation`, rotary text, `destinations`
+and `exits` are omitted. On input with street labels, the final step
+post-processing uses the same rules as for unnamed roads. Preprocessed turn
+instructions, compact navigation stress and routing costs still use the full
+extraction results. The developer build reads reduced annotations with MLD and
+general CH graphs, and retains upstream name output for its regression data.
+
+Ural and Auvergne were rebuilt with the same clipped PBFs and Dudelka foot
+profile. Both passed the duration-only CH metric audit. A single-thread Ural
+extraction produced identical graph, geometry and turn data before and after.
+Independent parallel rebuilds kept sampled route and table durations, smart
+snap choices and Trip order identical. Some geometry and distances varied
+between equal-duration paths. The largest sampled distance difference was
+0.8 m in Ural and 0.1 m in Auvergne. One alternate Ural path changed the
+navigation stress count by one.
+
+With graph order held fixed, the tested Nearest, guided and compact Route,
+both smart-snap modes, Table, and full and order-only Trip responses matched
+byte for byte. Each regional query package saved 5,632 bytes by eliminating
+its empty name archive. The annotation payload dropped from eight bytes to
+two within the same TAR block. Including independent contraction differences,
+fresh-build query package sizes were 855,582,348 → 855,585,420 bytes in Ural
+and 728,775,060 → 728,713,620 bytes in Auvergne.
+
+The Linux Docker Desktop benchmark held each regional graph fixed and changed
+the name and annotation storage. Each of seven warmed rounds used one pinned
+CH mmap worker. The mixed workload sent 200 requests across duration and
+distance tables, compact Route with navigation stress, and order-only Trip.
+Guided Route and Nearest each used 160 requests per round. Values are medians,
+with PSS sampled after the mixed workload.
+
+| Region | Mixed peak RSS (KiB) | Mixed PSS (KiB) | Mixed CPU (s) | Mixed p95 (ms) | Guided Route p95 (ms) | Nearest p95 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ural | 147,836 → 147,956 | 143,763 → 143,897 | 4.22 → 4.10 | 41.295 → 39.080 | 1.744 → 1.728 | 0.193 → 0.196 |
+| Auvergne | 130,584 → 130,204 | 126,622 → 126,282 | 3.26 → 3.24 | 31.463 → 30.940 | 1.523 → 1.491 | 0.198 → 0.206 |
+
 ## Duration-only CH datasets
 
 The production build (`DUDELKA_CH_MMAP_ONLY=ON`) stores CH edges as 16-byte
@@ -29,9 +78,9 @@ Verified all-enabled filters and all-invalid lane IDs have empty payloads in the
 CH archive. Active filters and populated lane IDs keep their regular encoding.
 The datasource archive encodes the single default `lua profile` source
 implicitly. Named traffic sources retain their names and IDs. Geometry keeps
-its adaptive cost encoding and constant datasource encoding. The regional
-graphs each have a single 8-byte edge annotation record shared by all edge-based
-nodes.
+its adaptive cost encoding and constant datasource encoding. At this stage,
+each regional graph had a single 8-byte edge annotation record shared by all
+edge-based nodes.
 
 Packed OSM IDs serve Nearest's `nodes` and Route's `annotations=nodes`, as well
 as preprocessing lookups for traffic updates. Entry classes and pre/post-turn

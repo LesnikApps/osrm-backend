@@ -258,6 +258,24 @@ inline void read(storage::tar::FileReader &reader,
                  const std::string &name,
                  detail::EdgeBasedNodeDataContainerImpl<Ownership> &node_data_container)
 {
+    const auto routing_annotations = name + RoutingEdgeAnnotation::ENTRY;
+    const auto annotations = name + "/annotations";
+    if (reader.HasEntry(routing_annotations))
+    {
+        if (reader.HasEntry(annotations))
+            throw util::exception("Conflicting edge-based node annotations");
+        storage::serialization::read(
+            reader, routing_annotations, node_data_container.routing_annotations);
+        if (node_data_container.routing_annotations.empty())
+            throw util::exception("Missing routing edge annotations");
+        node_data_container.annotation_data = {};
+    }
+    else
+    {
+        storage::serialization::read(reader, annotations, node_data_container.annotation_data);
+        node_data_container.routing_annotations = {};
+    }
+
     const auto compact_name = name + NodeBlock::ENTRY;
     if (reader.HasEntry(compact_name))
     {
@@ -274,8 +292,6 @@ inline void read(storage::tar::FileReader &reader,
             reader.ReadInto(compact_name, blocks.data(), blocks.size());
             const CompactEdgeBasedNodesView view{blocks, count};
             view.validate();
-            storage::serialization::read(
-                reader, name + "/annotations", node_data_container.annotation_data);
             if (node_data_container.NumberOfAnnotations() != 1)
                 throw util::exception("Compact edge-based nodes require one shared annotation");
             node_data_container.packed_nodes.clear();
@@ -300,8 +316,6 @@ inline void read(storage::tar::FileReader &reader,
     }
     else
         storage::serialization::read(reader, name + "/nodes", node_data_container.nodes);
-    storage::serialization::read(
-        reader, name + "/annotations", node_data_container.annotation_data);
 }
 
 template <storage::Ownership Ownership>
@@ -310,6 +324,16 @@ inline void write(storage::tar::FileWriter &writer,
                   const detail::EdgeBasedNodeDataContainerImpl<Ownership> &node_data_container)
 {
     const auto count = node_data_container.NumberOfNodes();
+    const auto write_annotations = [&]
+    {
+        if (!node_data_container.routing_annotations.empty())
+            storage::serialization::write(writer,
+                                          name + RoutingEdgeAnnotation::ENTRY,
+                                          node_data_container.routing_annotations);
+        else
+            storage::serialization::write(
+                writer, name + "/annotations", node_data_container.annotation_data);
+    };
 #ifdef DUDELKA_CH_MMAP_ONLY
     if (count != 0 && node_data_container.NumberOfAnnotations() == 1 &&
         std::ranges::all_of(util::irange(NodeID{0}, count),
@@ -343,8 +367,7 @@ inline void write(storage::tar::FileWriter &writer,
                     write(std::span<const NodeBlock>{batch.data(), blocks});
                 }
             });
-        storage::serialization::write(
-            writer, name + "/annotations", node_data_container.annotation_data);
+        write_annotations();
         return;
     }
 #endif
@@ -372,8 +395,7 @@ inline void write(storage::tar::FileWriter &writer,
     }
     else
         storage::serialization::write(writer, name + "/nodes", node_data_container.nodes);
-    storage::serialization::write(
-        writer, name + "/annotations", node_data_container.annotation_data);
+    write_annotations();
 }
 
 inline void read(storage::io::BufferReader &reader, ConditionalTurnPenalty &turn_penalty)
@@ -458,11 +480,6 @@ inline void write(storage::tar::FileWriter &writer,
     util::serialization::write(writer, name, string_table.indexed_data);
 }
 
-template <storage::Ownership Ownership>
-inline void read(storage::tar::FileReader &reader,
-                 const std::string &name,
-                 detail::StringTableImpl<Ownership> &string_table)
-{ util::serialization::read(reader, name, string_table.indexed_data); }
 } // namespace osrm::extractor::serialization
 
 #endif

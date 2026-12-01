@@ -33,7 +33,8 @@ def fixture(named=True):
         lines += [f'<nd ref="{ref}"/>' for ref in refs]
         lines.append('<tag k="highway" v="footway"/>')
         if named:
-            lines.append('<tag k="name" v="Test path"/>')
+            lines.append(f'<tag k="name" v="Test path {i}"/>')
+            lines.append(f'<tag k="ref" v="FP {i}"/>')
         lines.append('</way>')
     lines += ['<way id="99" version="1"><nd ref="8"/><nd ref="9"/>',
               '<tag k="highway" v="footway"/><tag k="foot" v="no"/></way>']
@@ -77,12 +78,15 @@ def rejected(base, path, expected):
 
 def run_smoke(tools, runtime):
     with tempfile.TemporaryDirectory() as tmp:
-        (Path(tmp) / "tiny.osm").write_text(fixture(named=False), encoding="utf-8")
+        (Path(tmp) / "tiny.osm").write_text(fixture(), encoding="utf-8")
+        stale_names = Path(tmp) / "tiny.osrm.names"
+        stale_names.write_bytes(b"old street names")
         (Path(tmp) / "foot_area.lua").write_text(
             "enable_area_meshing = true\nreturn dofile('/opt/foot.lua')\n", encoding="utf-8")
         mount = str(Path(tmp).resolve()) + ":/data"
         docker("run", "--rm", "-v", mount, tools, "osrm-extract",
                "-t", "1", "-p", "/data/foot_area.lua", "/data/tiny.osm")
+        assert not stale_names.exists()
         docker("run", "--rm", "-v", mount, tools, "osrm-partition",
                "--ch-only", "-t", "1", "/data/tiny.osrm")
         assert not (Path(tmp) / "tiny.osrm.partition").exists()
@@ -106,7 +110,7 @@ def run_smoke(tools, runtime):
         query = Path(tmp) / "query"
         query.mkdir()
         for suffix in ("datasource_names", "ebg_nodes", "fileIndex", "geometry", "hsgr",
-                       "icd", "maneuver_overrides", "names", "nbg_nodes", "ramIndex", "timestamp",
+                       "icd", "maneuver_overrides", "nbg_nodes", "ramIndex", "timestamp",
                        "tld", "tls", "properties", "openareas", "openareas.ramIndex",
                        "openareas.fileIndex"):
             shard = f"tiny.osrm.{suffix}"
@@ -121,7 +125,8 @@ def run_smoke(tools, runtime):
             count = int.from_bytes(archive.extractfile(count_entry).read(), "little")
             assert blocks.offset_data % 512 == 0
             assert blocks.size == ((count + 11) // 12) * 64
-            assert archive.getmember("/common/ebg_node_data/annotations").size == 8
+            assert archive.getmember("/common/ebg_node_data/routing_annotations").size == 2
+            assert "/common/ebg_node_data/annotations" not in archive.getnames()
         for offset, value, message in (
             (blocks.offset_data + 60, b"\x01", "Invalid reserved bits or padding"),
             (count_entry.offset_data, (count + 12).to_bytes(8, "little"),
@@ -202,6 +207,11 @@ def run_smoke(tools, runtime):
                 raise RuntimeError("OSRM did not start: " + docker("logs", cid))
             assert "Threads: 1" in docker("logs", cid)
             route = data["routes"][0]
+            assert all(waypoint["name"] == "" for waypoint in data["waypoints"])
+            for leg in route["legs"]:
+                assert leg["summary"] == ""
+                assert all(step["name"] == "" and "ref" not in step for step in leg["steps"])
+                assert all(step["mode"] == "walking" for step in leg["steps"])
             assert route["duration"] > 0 and route["distance"] > 0
             assert route["geometry"]["type"] == "LineString"
             assert len(route["geometry"]["coordinates"]) >= 2
@@ -217,6 +227,7 @@ def run_smoke(tools, runtime):
             nearest = request(base, "nearest", "3.001,45.000",
                               number=5, radiuses=40)
             assert nearest["waypoints"][0]["hint"]
+            assert all(waypoint["name"] == "" for waypoint in nearest["waypoints"])
             nearest_segment = request(base, "nearest", "3.0015,45.000", number=1, radiuses=40)
             assert sorted(nearest_segment["waypoints"][0]["nodes"]) == [2, 3]
             table = request(base, "table", coords, sources=0, destinations=1,
@@ -224,6 +235,8 @@ def run_smoke(tools, runtime):
             assert table["durations"][0][0] > 0
             area_table_points = "3.005,45.004;3.011,45.004;3.000,45.000"
             both = request(base, "table", area_table_points, annotations="duration,distance")
+            assert all(waypoint["name"] == ""
+                       for waypoint in both["sources"] + both["destinations"])
             duration = request(base, "table", area_table_points, annotations="duration")
             distance = request(base, "table", area_table_points, annotations="distance")
             assert both["durations"] == duration["durations"]
@@ -232,6 +245,7 @@ def run_smoke(tools, runtime):
                            roundtrip="false", source="first", destination="last",
                            geometries="polyline", steps="false")
             assert [w["waypoint_index"] for w in trip["waypoints"]] == [0, 1, 2]
+            assert all(waypoint["name"] == "" for waypoint in trip["waypoints"])
             ordered = request(base, "trip", "3.000,45.000;3.001,45.001;3.003,45.000",
                               roundtrip="false", source="first", destination="last",
                               order_only="true")

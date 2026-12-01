@@ -63,6 +63,9 @@ class BaseAPI
 
     util::json::Object MakeWaypoint(const PhantomNodeCandidates &candidates) const
     {
+#ifdef DUDELKA_CH_MMAP_ONLY
+        const std::string waypoint_name;
+#else
         // TODO: check forward/reverse
         const auto toName = [this](const auto &phantom)
         {
@@ -77,6 +80,7 @@ class BaseAPI
         // offered every vertex it sees, whose ways all carry the plaza's name.
         const std::string waypoint_name =
             join(uniqueNames(candidates, toName, noEmpty), INTERSECTION_DELIMITER);
+#endif
 
         const auto &snapped_location = candidatesSnappedLocation(candidates);
         const auto &input_location = candidatesInputLocation(candidates);

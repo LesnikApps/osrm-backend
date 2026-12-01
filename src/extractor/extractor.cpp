@@ -218,7 +218,6 @@ void writeCompressedGraph(const std::filesystem::path &path,
  *    is extracted at this point.
  *
  * The result of this process are the following files:
- *  .names : Names of all streets, stored as long consecutive string with prefix sum based index
  *  .osrm  : Nodes and edges in a intermediate format that easy to digest for osrm-contract
  *  .restrictions : Turn restrictions that are used by osrm-contract to construct the edge-expanded
  * graph
@@ -270,8 +269,10 @@ int Extractor::run(ScriptingEnvironment &scripting_environment)
         config.GetPath(".osrm.geometry"));
     releaseUnusedHeapPages();
 
-    StringTable string_table;
-    files::readNames(config.GetPath(".osrm.names"), string_table);
+    auto &string_table = parsed_osm_data.string_table;
+#ifndef DUDELKA_CH_MMAP_ONLY
+    files::writeNames(config.GetPath(".osrm.names"), string_table);
+#endif
 
     util::Log() << "Find segregated edges in node-based graph ..." << std::flush;
     TIMER_START(segregated);
@@ -345,6 +346,11 @@ int Extractor::run(ScriptingEnvironment &scripting_environment)
                          std::move(parsed_osm_data.turn_lane_map),
                          scripting_environment);
 
+    string_table = {};
+#ifdef DUDELKA_CH_MMAP_ONLY
+    edge_based_nodes_container.discardPreprocessingAnnotations();
+#endif
+
     TIMER_STOP(expansion);
 
     util::Log() << "Computing strictly connected components ...";
@@ -377,6 +383,10 @@ int Extractor::run(ScriptingEnvironment &scripting_environment)
 
     files::writeNodeData(
         config.GetPath(".osrm.ebg_nodes"), edge_based_nodes_container, ebg_connectivity_checksum);
+
+#ifdef DUDELKA_CH_MMAP_ONLY
+    std::filesystem::remove(config.GetPath(".osrm.names"));
+#endif
 
     util::Log() << "Processed " << edge_count << " edges";
 
@@ -449,7 +459,7 @@ Extractor::ParsedOSMData Extractor::ParseOSMData(ScriptingEnvironment &scripting
     ProfileProperties profile_properties = scripting_environment.GetProfileProperties();
 
     // Extraction containers and restriction parser
-    ExtractionContainers extraction_containers(config.GetPath(".osrm.names").parent_path());
+    ExtractionContainers extraction_containers(config.GetPath(".osrm.nbg").parent_path());
     ExtractorCallbacks::ClassesMap classes_map;
     LaneDescriptionMap turn_lane_map;
     auto extractor_callbacks = std::make_unique<ExtractorCallbacks>(
@@ -818,10 +828,8 @@ Extractor::ParsedOSMData Extractor::ParseOSMData(ScriptingEnvironment &scripting
                               SOURCE_REF);
     }
 
-    extraction_containers.PrepareData(scripting_environment,
-                                      config.GetPath(".osrm.names").string(),
-                                      reuse_location_index ? &location_cache : nullptr,
-                                      prepared_edges);
+    extraction_containers.PrepareData(
+        scripting_environment, reuse_location_index ? &location_cache : nullptr, prepared_edges);
 
     SetClassNames(scripting_environment.GetClassNames(), classes_map, profile_properties);
     auto excludable_classes = scripting_environment.GetExcludableClasses();
@@ -858,7 +866,8 @@ Extractor::ParsedOSMData Extractor::ParseOSMData(ScriptingEnvironment &scripting
                          std::move(extraction_containers.turn_restrictions),
                          std::move(extraction_containers.internal_maneuver_overrides),
                          std::move(osm_coordinates),
-                         std::move(extraction_containers.all_edges_annotation_data_list)};
+                         std::move(extraction_containers.all_edges_annotation_data_list),
+                         extraction_containers.getStringTable()};
 }
 
 bool Extractor::FindComponents(unsigned number_of_edge_based_nodes,

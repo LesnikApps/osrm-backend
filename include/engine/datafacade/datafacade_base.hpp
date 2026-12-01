@@ -168,6 +168,14 @@ class BaseDataFacade
     virtual extractor::TurnLaneDescription
     GetTurnDescription(const LaneDescriptionID lane_description_id) const = 0;
 
+#ifdef DUDELKA_CH_MMAP_ONLY
+    constexpr StringViewID GetNameIndex(NodeID) const { return EMPTY_STRINGVIEWID; }
+    constexpr std::string_view GetNameForID(StringViewID) const { return {}; }
+    constexpr std::string_view GetRefForID(StringViewID) const { return {}; }
+    constexpr std::string_view GetPronunciationForID(StringViewID) const { return {}; }
+    constexpr std::string_view GetDestinationsForID(StringViewID) const { return {}; }
+    constexpr std::string_view GetExitsForID(StringViewID) const { return {}; }
+#else
     virtual StringViewID GetNameIndex(const NodeID edge_based_node_id) const = 0;
 
     virtual std::string_view GetNameForID(const StringViewID id) const = 0;
@@ -179,6 +187,7 @@ class BaseDataFacade
     virtual std::string_view GetDestinationsForID(const StringViewID id) const = 0;
 
     virtual std::string_view GetExitsForID(const StringViewID id) const = 0;
+#endif
 
     virtual bool GetContinueStraightDefault() const = 0;
 
