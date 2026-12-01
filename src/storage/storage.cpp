@@ -11,6 +11,7 @@
 #include "storage/shared_memory.hpp"
 #include "storage/shared_monitor.hpp"
 #include "storage/tar.hpp"
+#include "storage/view_factory.hpp"
 
 #include "util/exception.hpp"
 #include "util/log.hpp"
@@ -562,6 +563,7 @@ void Storage::PopulateStaticData(const SharedDataIndex &index)
         if (std::filesystem::exists(file.second))
             populateArchive(index, file.second);
     }
+    make_compact_ebn_view(index, "/common/ebg_node_data").validate();
 }
 
 void Storage::PopulateUpdatableData(const SharedDataIndex &index)

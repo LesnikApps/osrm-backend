@@ -66,6 +66,76 @@ by the previous build. The memory and timing columns are medians.
 | Ural | 973.5 → 826.3 | 150.6 → 141.3 | 155.2 → 145.9 | 4.15 → 4.11 | 39.315 → 39.269 |
 | Auvergne | 796.5 → 702.2 | 131.8 → 125.7 | 136.3 → 130.1 | 3.29 → 3.24 | 31.339 → 30.959 |
 
+## Cache-line-packed edge-based nodes
+
+The regional audit measured each field in the original `nodes8` arrays. Both
+directions of every geometry were present exactly once. Components and the
+tiny flag vary and are required for snapping. The annotation table contains
+one 8-byte record per region, and every node refers to annotation zero.
+
+| Field | Stored bits | Ural, 4,063,550 nodes | Auvergne, 2,815,946 nodes |
+| --- | ---: | --- | --- |
+| Geometry ID | 21 | 0–2,031,774 | 0–1,407,972 |
+| Direction | 1 | 2,031,775 each way | 1,407,973 each way |
+| Component ID | 15 | 1–29,787 | 1–25,660 |
+| Tiny | 1 | 165,884 true, 3,897,666 false | 172,420 true, 2,643,526 false |
+| Annotation ID | 0 | All zero | All zero |
+| Segregated | 0 | All false | All false |
+
+Eligible production datasets store twelve little-endian 40-bit records and
+four zero padding bytes per 64-byte block in `/common/ebg_node_data/node_blocks5`.
+The member's metadata counts nodes. The last unused slots and the top two
+bits of every record are zero. The decoder reads eight bytes beginning at the
+record's first byte and masks the requested fields. The last read ends at byte
+62 of the block. The archive loader calculates data offsets from the next TAR
+header and the entry's 512-byte rounded payload. Both regional payloads begin
+at file offset 2,560. Startup checks the mapped extent and address, block size,
+node count, reserved bits and padding. The raw and 8-byte encodings
+remain available for datasets with other field values, and the general
+developer writer retains its previous format.
+
+| Section | Ural before → after (bytes) | Savings (bytes) | Auvergne before → after (bytes) | Savings (bytes) |
+| --- | ---: | ---: | ---: | ---: |
+| Edge-based node payload | 32,508,400 → 21,672,320 | 10,836,080 | 22,527,568 → 15,018,432 | 7,509,136 |
+| Shared annotation | 8 → 8 | 0 | 8 → 8 | 0 |
+| Connectivity checksum | 4 → 4 | 0 | 4 → 4 | 0 |
+
+The geometry archives already share the adaptive cost pool. Their paired constant
+datasource buffers are individually 2,519 bytes in Ural and 977 bytes in
+Auvergne. CH entry class IDs use 48 and 56 values, and both query penalty arrays
+use 0 and 20. Both pre- and post-turn bearing arrays span all 256 codes and
+match at only 1,589 of 518,764 Ural turns and 1,629 of 489,756 Auvergne turns.
+The R-tree, packed OSM IDs, geometry and intersection data serve routing or
+public API fields. The existing all-enabled filter and no-lane encodings
+already have empty payloads.
+
+The production writer repacked both full node arrays and the reader
+round-tripped every field. Nearest, guided and compact Route, Table, and
+Trip responses matched byte for byte. GCC 14.2 with LTO and
+`-mtune=cascadelake` produced a multiply and shift for division by 12,
+two address calculations, and one 64-bit record load. Both getters unpack
+their fields with shifts and masks.
+
+The following are medians of seven warmed rounds on Linux Docker Desktop.
+Each mixed round sent 200 requests to one pinned CH mmap worker. Guided
+Route and Nearest sent 160 requests each per round. File-backed PSS was
+sampled after the mixed workload.
+
+| Region | Mixed CPU (s) | Mixed p95 (ms) | File-backed PSS (KiB) | Guided Route p95 (ms) | Nearest p95 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ural | 4.13 → 4.10 | 38.986 → 38.941 | 144,640 → 143,920 | 5.710 → 5.641 | 0.448 → 0.435 |
+| Auvergne | 3.24 → 3.27 | 30.966 → 31.538 | 128,106 → 127,608 | 4.513 → 4.468 | 0.493 → 0.489 |
+
+The Auvergne mixed result was retested over nine rounds with the same
+router binary reading both layouts. Median CPU time was 3.92 → 3.91 s
+per 240 requests and p95 was 30.926 → 30.929 ms. Median mixed peak RSS
+in the seven-round comparison was 149,408 → 148,740 KiB in Ural and
+132,756 → 132,288 KiB in Auvergne.
+
+With warm filesystem caches, median `--trial` wall time was 1.78 → 4.22 ms
+in Ural and 1.75 → 3.54 ms in Auvergne. The startup scan validates the mapped
+blocks in bounded batches and releases pages as it finishes each batch.
+
 Production: Linux 5.15, KVM, two Cascade Lake vCPUs, 3.82 GiB RAM,
 2 GiB swap, 4096-byte pages, 64-byte cache lines. CH and mmap with one worker
 per region; no CPU affinity. Optimize file-backed working set, not only the

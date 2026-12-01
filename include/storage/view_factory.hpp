@@ -86,8 +86,32 @@ inline auto make_turn_lane_description_views(const SharedDataIndex &index, const
     return std::make_tuple(offsets, masks);
 }
 
+inline auto make_compact_ebn_view(const SharedDataIndex &index, const std::string &name)
+{
+    using extractor::NodeBlock;
+    const auto key = name + NodeBlock::ENTRY;
+    if (!index.HasBlock(key))
+        return extractor::CompactEdgeBasedNodesView{};
+    const auto bytes = index.GetBlockSize(key);
+    const auto count = index.GetBlockEntries(key);
+    const auto *blocks = index.GetBlockPtr<NodeBlock>(key);
+    if (count == 0 || bytes % sizeof(NodeBlock) != 0 ||
+        reinterpret_cast<std::uintptr_t>(blocks) % alignof(NodeBlock) != 0 ||
+        index.HasBlock(name + "/nodes8") || index.HasBlock(name + "/nodes") ||
+        index.GetBlockEntries(name + "/annotations") != 1 ||
+        index.GetBlockSize(name + "/annotations") != sizeof(extractor::NodeBasedEdgeAnnotation))
+        throw util::exception("Invalid compact edge-based node archive");
+
+    return extractor::CompactEdgeBasedNodesView{{blocks, bytes / sizeof(NodeBlock)}, count};
+}
+
 inline auto make_ebn_data_view(const SharedDataIndex &index, const std::string &name)
 {
+    const auto compact = make_compact_ebn_view(index, name);
+    if (compact.isBound())
+        return extractor::EdgeBasedNodeDataView{
+            compact,
+            make_vector_view<extractor::NodeBasedEdgeAnnotation>(index, name + "/annotations")};
     if (index.HasBlock(name + "/nodes8"))
         return extractor::EdgeBasedNodeDataView{
             make_vector_view<std::uint64_t>(index, name + "/nodes8"),

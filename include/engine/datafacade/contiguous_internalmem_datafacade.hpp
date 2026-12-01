@@ -202,9 +202,6 @@ class ContiguousInternalMemoryDataFacadeBase : public BaseDataFacade
                                     const std::size_t exclude_index,
                                     bool ch = false)
     {
-        // TODO: For multi-metric support we need to have separate exclude classes per metric
-        (void)metric_name;
-
         m_profile_properties =
             index.GetBlockPtr<extractor::ProfileProperties>("/common/properties");
 
@@ -247,6 +244,14 @@ class ContiguousInternalMemoryDataFacadeBase : public BaseDataFacade
         }
 
         edge_based_node_data = make_ebn_data_view(index, "/common/ebg_node_data");
+        if (ch &&
+            index.HasBlock(std::string("/common/ebg_node_data") + extractor::NodeBlock::ENTRY))
+        {
+            const auto offsets = "/ch/metrics/" + metric_name + "/contracted_graph/node_array";
+            if (index.GetBlockEntries(offsets) !=
+                std::size_t{edge_based_node_data.NumberOfNodes()} + 1)
+                throw util::exception("Compact edge-based node count does not match the CH graph");
+        }
 
         const std::string turn_prefix =
             ch && index.HasBlock("/ch/turn_penalty/weight") ? "/ch" : "/common";

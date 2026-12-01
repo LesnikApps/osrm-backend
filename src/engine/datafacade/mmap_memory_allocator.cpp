@@ -5,10 +5,12 @@
 #include "storage/io.hpp"
 #include "storage/serialization.hpp"
 #include "storage/storage.hpp"
+#include "storage/view_factory.hpp"
 
 #include "util/log.hpp"
 #include "util/mmap_file.hpp"
 
+#include <algorithm>
 #include <cstdint>
 
 #ifdef __linux__
@@ -59,6 +61,8 @@ MMapMemoryAllocator::MMapMemoryAllocator(const storage::StorageConfig &config)
     files.insert(files.end(), updatable_files.begin(), updatable_files.end());
     mapped_memory_files.reserve(files.size());
     allocated_regions.reserve(allocated_regions.size() + files.size());
+    const std::string compact_node_key =
+        std::string("/common/ebg_node_data") + extractor::NodeBlock::ENTRY;
 
     for (const auto &file : files)
     {
@@ -67,14 +71,40 @@ MMapMemoryAllocator::MMapMemoryAllocator(const storage::StorageConfig &config)
             std::unique_ptr<storage::BaseDataLayout> layout =
                 std::make_unique<storage::TarDataLayout>();
             boost::iostreams::mapped_file_source mapped_memory_file;
-            auto data = util::mmapFile<char>(file.second, mapped_memory_file).data();
+            const auto mapped = util::mmapFile<char>(file.second, mapped_memory_file);
+            auto *data = const_cast<char *>(mapped.data());
             mapped_memory_files.push_back(std::move(mapped_memory_file));
             storage.PopulateLayout(*layout, {file});
-            allocated_regions.push_back({const_cast<char *>(data), std::move(layout)});
+            if (layout->HasBlock(compact_node_key))
+            {
+                const auto offset =
+                    reinterpret_cast<std::uintptr_t>(layout->GetBlockPtr(data, compact_node_key)) -
+                    reinterpret_cast<std::uintptr_t>(data);
+                if (offset > mapped.size() ||
+                    layout->GetBlockSize(compact_node_key) > mapped.size() - offset)
+                    throw util::exception(
+                        "Compact edge-based node payload exceeds the mapped file");
+            }
+            allocated_regions.push_back({data, std::move(layout)});
         }
     }
     index = storage::SharedDataIndex{std::move(allocated_regions)};
     storage.ValidateConnectivity(index);
+    const auto compact = storage::make_compact_ebn_view(index, "/common/ebg_node_data");
+    const auto blocks = compact.blocks();
+    const auto page_blocks =
+        boost::iostreams::mapped_file_source::alignment() / sizeof(extractor::NodeBlock);
+    constexpr std::size_t blocks_per_batch = 4096;
+    for (std::size_t first = 0; first < blocks.size(); first += blocks_per_batch)
+    {
+        const auto batch = blocks.subspan(first, std::min(blocks.size() - first, blocks_per_batch));
+        compact.validateBlocks(batch);
+        // Include the end of the previous batch once its last partial page is fully validated.
+        const auto overlap = std::min(first, page_blocks);
+        const auto validated = blocks.subspan(first - overlap, overlap + batch.size());
+        releaseReadOnlyPages(validated.data(), validated.size_bytes());
+    }
+    compact.validateUnusedRecords();
 }
 
 MMapMemoryAllocator::~MMapMemoryAllocator() {}

@@ -258,6 +258,34 @@ inline void read(storage::tar::FileReader &reader,
                  const std::string &name,
                  detail::EdgeBasedNodeDataContainerImpl<Ownership> &node_data_container)
 {
+    const auto compact_name = name + NodeBlock::ENTRY;
+    if (reader.HasEntry(compact_name))
+    {
+        if (reader.HasEntry(name + "/nodes8") || reader.HasEntry(name + "/nodes"))
+            throw util::exception("Conflicting edge-based node encodings");
+        if constexpr (Ownership == storage::Ownership::View)
+            throw util::exception("Bind compact edge-based node views through the data index");
+        else
+        {
+            const auto count = reader.ReadElementCount64(compact_name);
+            if (count == 0 || count > std::numeric_limits<NodeID>::max())
+                throw util::exception("Invalid compact edge-based node count");
+            std::vector<NodeBlock> blocks(CompactEdgeBasedNodesView::blockCount(count));
+            reader.ReadInto(compact_name, blocks.data(), blocks.size());
+            const CompactEdgeBasedNodesView view{blocks, count};
+            view.validate();
+            storage::serialization::read(
+                reader, name + "/annotations", node_data_container.annotation_data);
+            if (node_data_container.NumberOfAnnotations() != 1)
+                throw util::exception("Compact edge-based nodes require one shared annotation");
+            node_data_container.packed_nodes.clear();
+            node_data_container.nodes.resize(view.size());
+            for (NodeID i = 0; i < view.size(); ++i)
+                node_data_container.nodes[i] = view.getNode(i);
+            return;
+        }
+    }
+
     // read actual data
     if (reader.HasEntry(name + "/nodes8"))
     {
@@ -282,6 +310,44 @@ inline void write(storage::tar::FileWriter &writer,
                   const detail::EdgeBasedNodeDataContainerImpl<Ownership> &node_data_container)
 {
     const auto count = node_data_container.NumberOfNodes();
+#ifdef DUDELKA_CH_MMAP_ONLY
+    if (count != 0 && node_data_container.NumberOfAnnotations() == 1 &&
+        std::ranges::all_of(util::irange(NodeID{0}, count),
+                            [&](NodeID i)
+                            { return NodeBlock::canEncode(node_data_container.GetNode(i)); }))
+    {
+        const auto compact_name = name + NodeBlock::ENTRY;
+        writer.WriteElementCount64(compact_name, count);
+        writer.WriteBatches<NodeBlock>(
+            compact_name,
+            CompactEdgeBasedNodesView::blockCount(count),
+            [&](auto write)
+            {
+                std::array<NodeBlock, 256> batch;
+                NodeID node = 0;
+                while (node < count)
+                {
+                    std::size_t blocks = 0;
+                    while (blocks < batch.size() && node < count)
+                    {
+                        auto &block = batch[blocks++];
+                        for (unsigned record = 0; record < NodeBlock::RECORDS && node < count;
+                             ++record, ++node)
+                            block.set(record, node_data_container.GetNode(node));
+                        if (node == count && count % NodeBlock::RECORDS != 0)
+                            std::fill(block.Bytes.begin() +
+                                          (count % NodeBlock::RECORDS) * NodeBlock::RECORD_BYTES,
+                                      block.Bytes.end(),
+                                      0);
+                    }
+                    write(std::span<const NodeBlock>{batch.data(), blocks});
+                }
+            });
+        storage::serialization::write(
+            writer, name + "/annotations", node_data_container.annotation_data);
+        return;
+    }
+#endif
     bool narrow = true;
     for (std::size_t i = 0; i < count; ++i)
     {

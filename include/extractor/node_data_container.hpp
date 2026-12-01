@@ -2,6 +2,7 @@
 #define OSRM_EXTRACTOR_NODE_DATA_CONTAINER_HPP
 
 #include "extractor/class_data.hpp"
+#include "extractor/compact_edge_based_nodes.hpp"
 #include "extractor/edge_based_node.hpp"
 #include "extractor/node_based_edge.hpp"
 #include "extractor/travel_mode.hpp"
@@ -70,23 +71,50 @@ template <storage::Ownership Ownership> class EdgeBasedNodeDataContainerImpl
     {
     }
 
-    GeometryID GetGeometryID(const NodeID node_id) const { return GetNode(node_id).geometry_id; }
+    EdgeBasedNodeDataContainerImpl(CompactEdgeBasedNodesView compact,
+                                   Vector<NodeBasedEdgeAnnotation> annotations)
+        requires(Ownership == storage::Ownership::View)
+        : annotation_data(std::move(annotations)), m_compact_nodes(compact)
+    {
+        if (annotation_data.size() != 1)
+            throw util::exception("Compact edge-based nodes require one shared annotation");
+    }
 
-    ComponentID GetComponentID(const NodeID node_id) const { return GetNode(node_id).component_id; }
+    GeometryID GetGeometryID(const NodeID node_id) const
+    {
+        if constexpr (Ownership == storage::Ownership::View)
+            if (m_compact_nodes.isBound())
+                return m_compact_nodes.getGeometry(node_id);
+        return GetNode(node_id).geometry_id;
+    }
+
+    ComponentID GetComponentID(const NodeID node_id) const
+    {
+        if constexpr (Ownership == storage::Ownership::View)
+            if (m_compact_nodes.isBound())
+                return m_compact_nodes.getComponent(node_id);
+        return GetNode(node_id).component_id;
+    }
 
     TravelMode GetTravelMode(const NodeID node_id) const
-    { return annotation_data[GetNode(node_id).annotation_id].travel_mode; }
+    { return getNodeAnnotation(node_id).travel_mode; }
 
     bool IsLeftHandDriving(const NodeID node_id) const
-    { return annotation_data[GetNode(node_id).annotation_id].is_left_hand_driving; }
+    { return getNodeAnnotation(node_id).is_left_hand_driving; }
 
-    bool IsSegregated(const NodeID node_id) const { return GetNode(node_id).segregated; }
+    bool IsSegregated(const NodeID node_id) const
+    {
+        if constexpr (Ownership == storage::Ownership::View)
+            if (m_compact_nodes.isBound())
+                return false;
+        return GetNode(node_id).segregated;
+    }
 
     StringViewID GetNameID(const NodeID node_id) const
-    { return annotation_data[GetNode(node_id).annotation_id].string_view_id; }
+    { return getNodeAnnotation(node_id).string_view_id; }
 
     ClassData GetClassData(const NodeID node_id) const
-    { return annotation_data[GetNode(node_id).annotation_id].classes; }
+    { return getNodeAnnotation(node_id).classes; }
 
     friend void serialization::read<Ownership>(storage::tar::FileReader &reader,
                                                const std::string &name,
@@ -101,7 +129,12 @@ template <storage::Ownership Ownership> class EdgeBasedNodeDataContainerImpl
     { util::inplacePermutation(nodes.begin(), nodes.end(), permutation); }
 
     NodeID NumberOfNodes() const
-    { return packed_nodes.empty() ? nodes.size() : packed_nodes.size(); }
+    {
+        if constexpr (Ownership == storage::Ownership::View)
+            if (m_compact_nodes.isBound())
+                return m_compact_nodes.size();
+        return packed_nodes.empty() ? nodes.size() : packed_nodes.size();
+    }
 
     // the number of annotations differs from the number of nodes, since annotations can be shared
     // between a large set of nodes
@@ -109,6 +142,9 @@ template <storage::Ownership Ownership> class EdgeBasedNodeDataContainerImpl
 
     EdgeBasedNode GetNode(const NodeID node_id) const
     {
+        if constexpr (Ownership == storage::Ownership::View)
+            if (m_compact_nodes.isBound())
+                return m_compact_nodes.getNode(node_id);
         if (packed_nodes.empty())
             return nodes[node_id];
         const auto word = packed_nodes[node_id];
@@ -124,9 +160,18 @@ template <storage::Ownership Ownership> class EdgeBasedNodeDataContainerImpl
     { return annotation_data[annotation]; }
 
   private:
+    const NodeBasedEdgeAnnotation &getNodeAnnotation(NodeID node_id) const
+    {
+        if constexpr (Ownership == storage::Ownership::View)
+            if (m_compact_nodes.isBound())
+                return annotation_data[0];
+        return annotation_data[GetNode(node_id).annotation_id];
+    }
+
     Vector<EdgeBasedNode> nodes;
     Vector<NodeBasedEdgeAnnotation> annotation_data;
     Vector<std::uint64_t> packed_nodes;
+    CompactEdgeBasedNodesView m_compact_nodes;
 };
 } // namespace detail
 

@@ -17,7 +17,7 @@ def docker(*args):
     return subprocess.check_output(["docker", *args], text=True).strip()
 
 
-def fixture():
+def fixture(named=True):
     nodes = [(3.000, 45.000), (3.001, 45.000), (3.002, 45.000),
              (3.001, 45.001), (3.003, 45.000), (3.000, 45.0015),
              (3.002, 45.0002), (3.020, 45.000), (3.021, 45.000),
@@ -31,8 +31,10 @@ def fixture():
     for i, refs in enumerate([(1, 2, 3, 5), (2, 4), (1, 6, 7)], 10):
         lines.append(f'<way id="{i}" version="1">')
         lines += [f'<nd ref="{ref}"/>' for ref in refs]
-        lines += ['<tag k="highway" v="footway"/>',
-                  '<tag k="name" v="Test path"/>', '</way>']
+        lines.append('<tag k="highway" v="footway"/>')
+        if named:
+            lines.append('<tag k="name" v="Test path"/>')
+        lines.append('</way>')
     lines += ['<way id="99" version="1"><nd ref="8"/><nd ref="9"/>',
               '<tag k="highway" v="footway"/><tag k="foot" v="no"/></way>']
     for i, refs in enumerate([(5, 10), (10, 11, 12, 13, 10), (14, 15, 16, 17, 14)], 100):
@@ -75,7 +77,7 @@ def rejected(base, path, expected):
 
 def run_smoke(tools, runtime):
     with tempfile.TemporaryDirectory() as tmp:
-        (Path(tmp) / "tiny.osm").write_text(fixture(), encoding="utf-8")
+        (Path(tmp) / "tiny.osm").write_text(fixture(named=False), encoding="utf-8")
         (Path(tmp) / "foot_area.lua").write_text(
             "enable_area_meshing = true\nreturn dofile('/opt/foot.lua')\n", encoding="utf-8")
         mount = str(Path(tmp).resolve()) + ":/data"
@@ -110,6 +112,35 @@ def run_smoke(tools, runtime):
             shard = f"tiny.osrm.{suffix}"
             shutil.copyfile(Path(tmp) / shard, query / shard)
         mount = str(query.resolve()) + ":/data"
+
+        nodes = query / "tiny.osrm.ebg_nodes"
+        with tarfile.open(nodes) as archive:
+            block_name = "/common/ebg_node_data/node_blocks5"
+            blocks = archive.getmember(block_name)
+            count_entry = archive.getmember(block_name + ".meta")
+            count = int.from_bytes(archive.extractfile(count_entry).read(), "little")
+            assert blocks.offset_data % 512 == 0
+            assert blocks.size == ((count + 11) // 12) * 64
+            assert archive.getmember("/common/ebg_node_data/annotations").size == 8
+        for offset, value, message in (
+            (blocks.offset_data + 60, b"\x01", "Invalid reserved bits or padding"),
+            (count_entry.offset_data, (count + 12).to_bytes(8, "little"),
+             "Invalid compact edge-based node block layout"),
+        ):
+            with nodes.open("r+b") as output:
+                output.seek(offset)
+                original = output.read(len(value))
+                output.seek(offset)
+                output.write(value)
+            try:
+                corrupt = subprocess.run(
+                    ["docker", "run", "--rm", "-v", mount + ":ro", runtime, "osrm-routed",
+                     "--trial=1", "/data/tiny.osrm"], capture_output=True, text=True, timeout=20)
+                assert corrupt.returncode != 0 and message in (corrupt.stdout + corrupt.stderr)
+            finally:
+                with nodes.open("r+b") as output:
+                    output.seek(offset)
+                    output.write(original)
 
         graph = query / "tiny.osrm.hsgr"
         with tarfile.open(graph) as archive:
