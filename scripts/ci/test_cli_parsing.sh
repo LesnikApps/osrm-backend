@@ -143,9 +143,9 @@ assert_exit_zero "extract/--list-inputs" "$EXTRACT" --list-inputs
 assert_output_matches "routed/default-algorithm-parses-to-engine-init" \
     "Required files are missing" "$ROUTED" "$NONEXISTENT"
 
-# Case-insensitive lowercase alias must parse.
-assert_output_matches "routed/--algorithm mld parses (case-insensitive)" \
-    "Required files are missing" "$ROUTED" --algorithm mld "$NONEXISTENT"
+# MLD is recognized for a clear unsupported-algorithm error, before loading data.
+assert_output_matches "routed/--algorithm mld is unsupported" \
+    "Dudelka runtime requires CH" "$ROUTED" --algorithm mld "$NONEXISTENT"
 
 # Mixed case must parse.
 assert_output_matches "routed/--algorithm Ch parses (mixed-case)" \

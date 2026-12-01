@@ -3,7 +3,7 @@
 OSRM (Open Source Routing Machine) is a high performance routing engine written in C++ designed to run on OpenStreetMap data.
 It provides various routing services including route finding, distance/duration tables, and traveling salesman problem solving.
 Dudelka uses the HTTP JSON API through its Rust backend. C++ interfaces remain for engine tests.
-Dudelka production targets CH, direct mmap, one worker per region. MLD remains during the engine dependency audit and in upstream regression tests.
+Dudelka production targets CH, direct mmap, one worker per region. MLD routing is removed; native offline customizer and archive tests remain until their shared preprocessing dependencies are audited.
 
 ## Developing
 
@@ -45,26 +45,13 @@ Use `cmake --build ${BUILD_DIR} --target ${TARGET} -j $(nproc --ignore=2)` to bu
 
 ## Running
 
-OSRM supports two data preparations: Contraction Hierarchies (CH) and Multi-Level Dijkstra (MLD).
+Dudelka supports Contraction Hierarchies (CH) routing only.
 
 For CH:
 1. `./${BUILD_DIR}/osrm-extract -p profiles/car.lua data.osm.pbf`
 2. `./${BUILD_DIR}/osrm-partition data.osrm` (optional, improves CH performance due to cache locality of node reordering)
 3. `./${BUILD_DIR}/osrm-contract data.osrm`
 4. `./${BUILD_DIR}/osrm-routed -a CH data.osrm`
-
-For MLD:
-1. `./${BUILD_DIR}/osrm-extract -p profiles/car.lua data.osm.pbf`
-2. `./${BUILD_DIR}/osrm-partition data.osrm`
-3. `./${BUILD_DIR}/osrm-customize data.osrm`
-4. `./${BUILD_DIR}/osrm-routed -a MLD data.osrm`
-
-A dataset can be both MLD and CH if both `osrm-contract` and `osrm-customize` are executed:
-1. `./${BUILD_DIR}/osrm-extract -p profiles/car.lua data.osm.pbf`
-2. `./${BUILD_DIR}/osrm-partition data.osrm`
-3. `./${BUILD_DIR}/osrm-contract data.osrm`
-4. `./${BUILD_DIR}/osrm-customize data.osrm`
-5. `./${BUILD_DIR}/osrm-routed -a CH data.osrm` OR `./${BUILD_DIR}/osrm-routed -a MLD data.osrm`
 
 
 ## Testing
@@ -82,7 +69,7 @@ This will create various tests in `${BUILD_DIR}/unit_tests/`.
 
 Integration tests are contained in `features/` using cucumber-js
 
-To run cucumber tests with the full test matrix across different algorithms (CH, MLD) and load methods (mmap, directly, datastore).
+To run cucumber tests with the CH test matrix across different load methods (mmap, directly, datastore).
 ```bash
 npm test
 ```
@@ -90,7 +77,7 @@ npm test
 To run cucumber tests for a specific configuration:
 ```bash
 npx cucumber-js -p home -p ch -p datastore
-npx cucumber-js -p home -p mld -p mmap
+npx cucumber-js -p home -p ch -p mmap
 ```
 
 **IMPORTANT: Profile changes MUST follow this checklist:**
@@ -98,7 +85,7 @@ npx cucumber-js -p home -p mld -p mmap
 1. **Cucumber tests**: Every change to a profile (`.lua` files in `profiles/`) must be accompanied by a corresponding cucumber test in `features/` that validates the new or changed behavior.
    - Run the relevant cucumber tests before committing profile changes:
      ```bash
-     OSRM_BUILD_DIR=build npx cucumber-js -p home -p mld -p mmap features/<profile>/<feature>.feature
+     OSRM_BUILD_DIR=build npx cucumber-js -p home -p ch -p mmap features/<profile>/<feature>.feature
      ```
      The test cache is keyed by a content hash of all profiles, binaries, and the feature file, so profile changes automatically invalidate the cache. Old cache directories can optionally be cleaned up with `rm -rf test/cache`.
    - Run the whole `.feature` file (not just the new scenario) to verify no regressions.

@@ -3,7 +3,7 @@
 
 #include <variant>
 
-#include <string>
+// Keep the wrapper for the existing C++ overloads; only JSON is supported.
 
 #include "util/json_container.hpp"
 

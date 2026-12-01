@@ -273,7 +273,7 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
         }
 
         api::RouteAPI{facade, route_parameters}.MakeResponse(
-            InternalManyRoutesResult{std::move(route)}, snapped_phantoms, result);
+            route, snapped_phantoms, result);
         return Status::Ok;
     }
 

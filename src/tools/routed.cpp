@@ -257,9 +257,14 @@ inline unsigned generateServerProgramOptions(const int argc,
     }
 
     boost::program_options::notify(option_variables);
+    if (config.algorithm != EngineConfig::Algorithm::CH)
+    {
+        util::Log(logERROR) << "Dudelka runtime requires CH";
+        return INIT_FAILED;
+    }
 #ifdef DUDELKA_CH_MMAP_ONLY
-    if (config.algorithm != EngineConfig::Algorithm::CH || config.use_shared_memory ||
-        !config.use_mmap || !config.memory_file.empty() || !config.dataset_name.empty())
+    if (config.use_shared_memory || !config.use_mmap || !config.memory_file.empty() ||
+        !config.dataset_name.empty())
     {
         util::Log(logERROR) << "Dudelka runtime requires CH and direct mmap";
         return INIT_FAILED;
