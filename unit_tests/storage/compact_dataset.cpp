@@ -1,6 +1,8 @@
 #include "storage/compact_dataset.hpp"
 #include "storage/storage.hpp"
 
+#include "extractor/node_data_container.hpp"
+
 #include "../common/temporary_file.hpp"
 
 #include <boost/test/unit_test.hpp>
@@ -113,6 +115,20 @@ BOOST_AUTO_TEST_CASE(version_metadata_does_not_change_query_layout)
     BOOST_CHECK(!after.HasBlock(osrm::storage::COMPACT_VERSION_ENTRY));
     BOOST_CHECK_EQUAL(before.GetSizeOfLayout(), after.GetSizeOfLayout());
     BOOST_CHECK(osrm::storage::isCompactDataset(directory.path / "compact"));
+}
+
+BOOST_AUTO_TEST_CASE(reduced_edge_annotation_preserves_routing_fields)
+{
+    const auto walking = osrm::extractor::TRAVEL_MODE_WALKING;
+    osrm::extractor::EdgeBasedNodeDataContainer data({}, {{5, 1, 0x15, walking, true}});
+    data.discardPreprocessingAnnotations();
+
+    const auto annotation = data.GetAnnotation(0);
+    BOOST_CHECK_EQUAL(annotation.string_view_id, EMPTY_STRINGVIEWID);
+    BOOST_CHECK_EQUAL(annotation.lane_description_id, INVALID_LANE_DESCRIPTIONID);
+    BOOST_CHECK_EQUAL(annotation.classes, 0x15);
+    BOOST_CHECK(annotation.travel_mode == walking);
+    BOOST_CHECK(annotation.is_left_hand_driving);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

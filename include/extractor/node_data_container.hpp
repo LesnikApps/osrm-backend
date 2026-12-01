@@ -222,8 +222,20 @@ template <storage::Ownership Ownership> class EdgeBasedNodeDataContainerImpl
         return node;
     }
 
-    NodeBasedEdgeAnnotation const &GetAnnotation(const AnnotationID annotation) const
-    { return annotation_data[annotation]; }
+    NodeBasedEdgeAnnotation GetAnnotation(const AnnotationID annotation) const
+    {
+        BOOST_ASSERT(annotation < NumberOfAnnotations());
+        if (!routing_annotations.empty())
+        {
+            const auto &routing_annotation = routing_annotations[annotation];
+            return {.string_view_id = EMPTY_STRINGVIEWID,
+                    .lane_description_id = INVALID_LANE_DESCRIPTIONID,
+                    .classes = routing_annotation.classes,
+                    .travel_mode = routing_annotation.getTravelMode(),
+                    .is_left_hand_driving = routing_annotation.isLeftHandDriving()};
+        }
+        return annotation_data[annotation];
+    }
 
   private:
     AnnotationID getAnnotationID(NodeID node_id) const
