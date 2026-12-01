@@ -39,12 +39,6 @@ void makeCompactRoute(const DataFacade<routing_algorithms::ch::Algorithm> &facad
                       const std::vector<util::Coordinate> &inputs,
                       ResultT &result);
 
-void makeCompactRoute(const datafacade::BaseDataFacade &facade,
-                      const RouteParameters &parameters,
-                      const InternalRouteResult &route,
-                      const std::vector<PhantomNodeCandidates> &candidates,
-                      const std::vector<util::Coordinate> &inputs,
-                      ResultT &result);
 } // namespace osrm::engine::api
 
 #endif

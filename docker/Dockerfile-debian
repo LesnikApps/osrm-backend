@@ -99,7 +99,7 @@ RUN --mount=type=cache,target=/root/.ccache \
         -DOSRM_BUILD_BENCHMARKS=OFF \
         -DCMAKE_C_COMPILER_LAUNCHER=ccache \
         -DCMAKE_CXX_COMPILER_LAUNCHER=ccache && \
-    cmake --build . --parallel "${NPROC}" --target osrm-extract osrm-contract osrm-partition osrm-customize osrm-routed && \
+    cmake --build . --parallel "${NPROC}" --target osrm-extract osrm-contract osrm-partition osrm-routed && \
     ccache -s && \
     # Copy the TBB shared lib out of vcpkg so the runstage image can load it
     # without bringing in the whole vcpkg tree. Boost, expat, bzip2, lua, etc.
@@ -109,7 +109,7 @@ RUN --mount=type=cache,target=/root/.ccache \
     mkdir -p /opt/vcpkg-runtime-libs && \
     find vcpkg_installed -name 'libtbb*.so*' -exec cp -a {} /opt/vcpkg-runtime-libs/ \; && \
     mkdir -p /opt/bin /opt/licenses && \
-    cp osrm-extract osrm-contract osrm-partition osrm-customize osrm-routed /opt/bin/ && \
+    cp osrm-extract osrm-contract osrm-partition osrm-routed /opt/bin/ && \
     strip /opt/bin/* && \
     cp ../LICENSE.TXT /opt/licenses/OSRM-LICENSE.TXT && \
     find vcpkg_installed -path '*/share/*/copyright' -type f -exec sh -c 'for file do name=$(basename "$(dirname "$file")"); cp "$file" "/opt/licenses/$name"; done' sh {} + && \
@@ -133,7 +133,7 @@ RUN osrm-routed --help
 EXPOSE 5000
 
 FROM runtime AS tools
-COPY --from=builder /opt/bin/osrm-extract /opt/bin/osrm-contract /opt/bin/osrm-partition /opt/bin/osrm-customize /usr/local/bin/
+COPY --from=builder /opt/bin/osrm-extract /opt/bin/osrm-contract /opt/bin/osrm-partition /usr/local/bin/
 COPY --from=builder /opt/foot.lua /opt/foot.lua
 COPY --from=builder /opt/lib/ /opt/lib/
 RUN osrm-extract --help && osrm-contract --help && osrm-partition --help

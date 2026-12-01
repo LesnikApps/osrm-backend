@@ -312,21 +312,6 @@ export default class Route {
     return this.requestPath('trip', params, callback);
   }
 
-  requestMatching(waypoints, timestamps, userParams, callback) {
-    const defaults = {
-        output: 'json',
-      },
-      params = this.overwriteParams(defaults, userParams);
-
-    params.coordinates = this.encodeWaypoints(waypoints);
-
-    if (timestamps.length) {
-      params.timestamps = timestamps.join(';');
-    }
-
-    return this.requestPath('match', params, callback);
-  }
-
   extractInstructionList(instructions, keyFinder) {
     if (instructions) {
       return instructions.legs
@@ -444,13 +429,6 @@ export default class Route {
       });
     }
     return merged;
-  }
-
-  alternativesList(instructions) {
-    // alternatives_count come from tracepoints list
-    return instructions.tracepoints
-      .map((t) => t.alternatives_count.toString())
-      .join(',');
   }
 
   turnList(instructions) {

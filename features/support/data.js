@@ -309,9 +309,8 @@ export default class Data {
    */
   runExtractionChain() {
     this.extract();
-    this.partition(); // mld
-    this.customize(); // mld
-    this.contract();  // ch
+    this.partition(); // CH locality
+    this.contract();
   }
 
   reprocess(callback) {

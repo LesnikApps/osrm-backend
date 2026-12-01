@@ -9,7 +9,7 @@
 
 namespace osrm::engine::api
 {
-using ResultT = std::variant<util::json::Object, std::string>;
+using ResultT = std::variant<util::json::Object>;
 } // namespace osrm::engine::api
 
 #endif
