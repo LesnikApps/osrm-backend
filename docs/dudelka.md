@@ -22,8 +22,8 @@ empty `summary`. Optional `ref`, `pronunciation`, rotary text, `destinations`
 and `exits` are omitted. On input with street labels, the final step
 post-processing uses the same rules as for unnamed roads. Preprocessed turn
 instructions, compact navigation stress and routing costs still use the full
-extraction results. The developer build reads reduced annotations with MLD and
-general CH graphs, and retains upstream name output for its regression data.
+extraction results. The developer build reads reduced annotations with general CH graphs and
+retains upstream name output for its regression data.
 
 Ural and Auvergne were rebuilt with the same clipped PBFs and Dudelka foot
 profile. Both passed the duration-only CH metric audit. A single-thread Ural
