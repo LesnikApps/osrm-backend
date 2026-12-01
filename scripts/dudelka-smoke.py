@@ -339,11 +339,11 @@ def run_smoke(tools, runtime):
                         "osrm-customize osrm-datastore; do "
                         "if command -v \"$bin\"; then exit 1; fi; done"], check=True)
         subprocess.run(["docker", "run", "--rm", "--entrypoint", "sh", tools,
-                        "-ec", "for bin in osrm-extract osrm-contract osrm-partition osrm-customize "
+                        "-ec", "for bin in osrm-extract osrm-contract osrm-partition "
                         "osrm-routed; do command -v \"$bin\"; done; "
                         "test -f /opt/foot.lua; test -d /opt/lib; "
                         "test ! -e /opt/car.lua; test ! -e /opt/bicycle.lua; "
-                        "for bin in osrm-datastore; do "
+                        "for bin in osrm-customize osrm-datastore; do "
                         "if command -v \"$bin\"; then exit 1; fi; done"], check=True)
         print("Dudelka CH HTTP and image smoke test passed")
 

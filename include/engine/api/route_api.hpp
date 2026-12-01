@@ -44,31 +44,26 @@ class RouteAPI : public BaseAPI
     }
 
     void
-    MakeResponse(const InternalManyRoutesResult &raw_routes,
+    MakeResponse(const InternalRouteResult &route,
                  const std::vector<PhantomNodeCandidates>
                      &waypoint_candidates, // all used coordinates, ignoring waypoints= parameter
                  osrm::engine::api::ResultT &response) const
     {
-        BOOST_ASSERT(!raw_routes.routes.empty());
-
         auto &json_result = std::get<util::json::Object>(response);
-        MakeResponse(raw_routes, waypoint_candidates, json_result);
+        MakeResponse(route, waypoint_candidates, json_result);
 
     }
 
     void
-    MakeResponse(const InternalManyRoutesResult &raw_routes,
+    MakeResponse(const InternalRouteResult &route,
                  const std::vector<PhantomNodeCandidates>
                      &waypoint_candidates, // all used coordinates, ignoring waypoints= parameter
                  util::json::Object &response) const
     {
         util::json::Array jsRoutes;
 
-        for (const auto &route : raw_routes.routes)
+        if (route.is_valid())
         {
-            if (!route.is_valid())
-                continue;
-
             jsRoutes.values.push_back(MakeRoute(route.leg_endpoints,
                                                 route.unpacked_path_segments,
                                                 route.source_traversed_in_reverse,
@@ -79,7 +74,7 @@ class RouteAPI : public BaseAPI
         {
             response.values.emplace(
                 "waypoints",
-                BaseAPI::MakeWaypoints(waypointsAsRouted(raw_routes, waypoint_candidates)));
+                BaseAPI::MakeWaypoints(waypointsAsRouted(route, waypoint_candidates)));
         }
         response.values.emplace("routes", std::move(jsRoutes));
         response.values.emplace("code", "Ok");
@@ -106,14 +101,10 @@ class RouteAPI : public BaseAPI
      * ordinary route -- including the order names are joined in -- exactly as it was.
      */
     std::vector<PhantomNodeCandidates>
-    waypointsAsRouted(const InternalManyRoutesResult &raw_routes,
+    waypointsAsRouted(const InternalRouteResult &route,
                       const std::vector<PhantomNodeCandidates> &waypoint_candidates) const
     {
-        const auto route = std::find_if(raw_routes.routes.begin(),
-                                        raw_routes.routes.end(),
-                                        [](const auto &r) { return r.is_valid(); });
-        if (route == raw_routes.routes.end() ||
-            route->leg_endpoints.size() + 1 != waypoint_candidates.size())
+        if (!route.is_valid() || route.leg_endpoints.size() + 1 != waypoint_candidates.size())
         {
             return waypoint_candidates;
         }
@@ -121,8 +112,8 @@ class RouteAPI : public BaseAPI
         auto candidates = waypoint_candidates;
         for (std::size_t i = 0; i < candidates.size(); ++i)
         {
-            const auto &used = i == 0 ? route->leg_endpoints.front().source_phantom
-                                      : route->leg_endpoints[i - 1].target_phantom;
+            const auto &used = i == 0 ? route.leg_endpoints.front().source_phantom
+                                      : route.leg_endpoints[i - 1].target_phantom;
             if (candidates[i].empty() || candidates[i].front().location == used.location)
             {
                 continue;

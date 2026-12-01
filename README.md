@@ -6,7 +6,9 @@ based on upstream master at `8a8f4d6dea9f985a7932ca33e39fee51bd965317`
 
 Production is Linux/amd64, CH, read-only mmap and one worker per region.
 The Rust backend in [Dudelka](https://github.com/LesnikApps/dudelka-frontend)
-uses the HTTP JSON Route, Nearest, Table and Trip APIs. Node.js and Python
+uses HTTP JSON compact Route and order-only Trip in production. Nearest,
+Table, conventional Route and full Trip remain available for regression tests
+and diagnostics. Node.js and Python
 native bindings and upstream publishing infrastructure are not part of this fork.
 Match, Tile and alternative route search are removed; ordinary route options remain compatible. The shared engine and relevant upstream regression tests are retained during specialization.
 
@@ -25,7 +27,8 @@ The tools image ships `osrm-extract`, `osrm-contract`, `osrm-partition`
 (optional CH locality experiment) and `osrm-routed`. Use Dudelka's own
 walking Lua profile and the shared `profiles/lib` helpers for regional graph
 builds, not a car profile. The runtime image ships only the router and runtime
-libraries. The Docker build compiles only CH/mmap runtime searches, defaults to
+libraries. All router builds support CH only. The Docker build compiles only direct mmap
+runtime loading, defaults to
 one worker, and rejects other loading modes. Build regional graphs with this same source revision before
 deployment. Keep generated data outside Git.
 

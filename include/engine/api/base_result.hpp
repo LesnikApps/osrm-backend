@@ -3,13 +3,13 @@
 
 #include <variant>
 
-#include <string>
+// Keep the wrapper for the existing C++ overloads; only JSON is supported.
 
 #include "util/json_container.hpp"
 
 namespace osrm::engine::api
 {
-using ResultT = std::variant<util::json::Object, std::string>;
+using ResultT = std::variant<util::json::Object>;
 } // namespace osrm::engine::api
 
 #endif

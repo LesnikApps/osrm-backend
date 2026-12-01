@@ -74,7 +74,6 @@ export default function() {
 
     // algorithms
     ch:  wp({algorithm: 'ch'}),
-    mld: wp({algorithm: 'mld'}),
 
     // data load methods
     datastore: wp({loadMethod: 'datastore'}),

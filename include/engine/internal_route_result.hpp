@@ -97,17 +97,6 @@ struct InternalRouteResult
     }
 };
 
-struct InternalManyRoutesResult
-{
-    InternalManyRoutesResult() = default;
-    InternalManyRoutesResult(InternalRouteResult route) { routes.push_back(std::move(route)); }
-    InternalManyRoutesResult(std::vector<InternalRouteResult> routes_) : routes{std::move(routes_)}
-    {
-    }
-
-    std::vector<InternalRouteResult> routes;
-};
-
 inline InternalRouteResult CollapseInternalRouteResult(const InternalRouteResult &leggy_result,
                                                        const std::vector<bool> &is_waypoint)
 {

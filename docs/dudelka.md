@@ -14,9 +14,9 @@ one signed 32-bit metric, and distance. It requires `weight_name=duration` and
 rounding and any updater changes. It checks both directions of every geometry,
 the original turn arrays, active edge-expanded edges, and every contracted edge
 including shortcuts. It rejects unequal costs and turn identities outside the
-29-bit field before writing the graph. The general CH and MLD build retains
-separate metrics for other profiles. Direct MLD loading also works alongside
-a duration-only CH archive in the same directory.
+29-bit field before writing the graph. The general native CH build retains separate metrics for other profiles.
+MLD query support has been removed; legacy MLD archive and offline customizer
+code remains for storage/preprocessing regression coverage.
 
 The runtime checks the CH archive layout and compares its connectivity
 checksum against `.osrm.ebg_nodes`. Run extract, partition if used, and contract
@@ -145,10 +145,10 @@ binary or image size.
 
 Removed native Node.js/Python bindings, their tests and distribution automation,
 and the duplicate Dockerfile. The JS HTTP integration harness and C++ tests
-stay. The tools image ships extract, partition, contract, customize and routed.
-The runtime ships routed. Both regional builders use the existing
-partition-based CH node reordering before contraction. Customize is available
-for preparing offline MLD comparison datasets.
+stay. The tools image ships extract, partition, contract and routed.
+The runtime ships routed. Both regional builders can use the existing
+partition-based CH node reordering before contraction. The native customizer
+remains solely for offline archive and preprocessing tests.
 Upstream regression profiles remain in source for testing but only foot.lua
 and shared helpers are shipped by the tools image.
 
@@ -160,15 +160,15 @@ is made in this phase.
 Match and Tile HTTP/C++ services, parsers and dedicated routing implementations
 are removed. Alternative route searches are removed; `alternatives=false` and
 `alternatives=0` remain accepted, positive requests return `NotImplemented`.
-The normal CH and MLD shortest-path and matrix searches are unchanged.
-Unused CH secondary/tertiary heaps and map-matching TLS heaps are removed.
-The MLD matching helper type and profile/storage fields remain for the MLD and
-serialization audit; this phase does not change the serialized graph contract.
+The CH shortest-path and matrix searches are unchanged. MLD query implementations,
+matching helper types, and MLD search heaps are removed in all builds.
+Shared profile/storage fields remain; this phase does not change the serialized
+graph contract.
 
 
 Keep Route, Nearest, Table, Trip, JSON, geometry, hints, distance annotations,
-R-tree, access rules, Lua preprocessing and intersection bearings (the Rust
-navigation-stress implementation reads step intersections).
+R-tree, access rules, Lua preprocessing and intersection bearings (the compact
+navigation-stress implementation counts intersection bearings directly).
 
 The Debian production build now enables `DUDELKA_CH_MMAP_ONLY`: no MLD search
 implementations or process/shared-memory allocators are compiled into ENGINE,
@@ -179,12 +179,13 @@ if present, including the native-turn-format probe. The partitioner remains
 available for CH preprocessing/locality. No graph format changes.
 
 This is an intermediate build split: a separate native developer build with
-`DUDELKA_CH_MMAP_ONLY=OFF` retains the remaining upstream MLD and storage
-regression tests while the shared preprocessing dependencies are audited.
+`DUDELKA_CH_MMAP_ONLY=OFF` retains CH regression tests, native storage loading
+modes, and offline customizer/archive tests while shared preprocessing
+dependencies are audited.
 FlatBuffers response serialization, schemas, and the FlatBuffers and vtzero
 build dependencies are removed. Only JSON is supported by GET and POST;
-unsupported binary formats are rejected as InvalidQuery. Next remove the
-remaining unused MLD and storage-provider code paths from the source tree. Do not delete partitioner, guidance or storage code
+unsupported binary formats are rejected as InvalidQuery. Next audit the remaining MLD-specific archive/customizer and storage-provider
+code separately. Do not delete partitioner, guidance or storage code
 merely because a related endpoint is unused. The new master compact data path
 and common storage types require a fresh dependency audit. No claim of RAM
 savings from removing packaging and wrappers.

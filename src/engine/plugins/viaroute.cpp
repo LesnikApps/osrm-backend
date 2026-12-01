@@ -18,23 +18,6 @@
 namespace osrm::engine::plugins
 {
 
-namespace
-{
-EdgeDuration routeDuration(const InternalRouteResult &route)
-{
-    EdgeDuration duration{0};
-    for (std::size_t i = 0; i < route.leg_endpoints.size(); ++i)
-    {
-        const auto &ends = route.leg_endpoints[i];
-        duration += guidance::legDuration(route.unpacked_path_segments[i],
-                                          ends.source_phantom,
-                                          ends.target_phantom,
-                                          route.target_traversed_in_reverse[i]);
-    }
-    return duration;
-}
-} // namespace
-
 ViaRoutePlugin::ViaRoutePlugin(int max_locations_viaroute, std::optional<double> default_radius)
     : BasePlugin(default_radius), max_locations_viaroute(max_locations_viaroute)
 {
@@ -268,10 +251,6 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
             if (respond(run_search, duration, ch_facade))
                 return Status::Ok;
         }
-        else if (respond(search, routeDuration, facade))
-        {
-            return Status::Ok;
-        }
     }
     else if (auto route = search(snapped_phantoms); route.is_valid())
     {
@@ -294,7 +273,7 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
         }
 
         api::RouteAPI{facade, route_parameters}.MakeResponse(
-            InternalManyRoutesResult{std::move(route)}, snapped_phantoms, result);
+            route, snapped_phantoms, result);
         return Status::Ok;
     }
 

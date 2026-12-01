@@ -123,23 +123,10 @@ void SendResponse(ServiceHandler::ResultT &result,
 
     current_reply.result(status);
     SetCorsHeaders(current_reply);
-    if (std::holds_alternative<util::json::Object>(result))
-    {
-        current_reply.set(bhttp::field::content_type, "application/json; charset=UTF-8");
-        current_reply.set(bhttp::field::content_disposition, "inline; filename=\"response.json\"");
+    current_reply.set(bhttp::field::content_type, "application/json; charset=UTF-8");
+    current_reply.set(bhttp::field::content_disposition, "inline; filename=\"response.json\"");
 
-        util::json::render(current_reply.body(), std::get<util::json::Object>(result));
-    }
-    else
-    {
-        BOOST_ASSERT(std::holds_alternative<std::string>(result));
-        current_reply.body().resize(std::get<std::string>(result).size());
-        std::copy(std::get<std::string>(result).cbegin(),
-                  std::get<std::string>(result).cend(),
-                  current_reply.body().begin());
-
-        current_reply.set(bhttp::field::content_type, "application/x-protobuf");
-    }
+    util::json::render(current_reply.body(), std::get<util::json::Object>(result));
 }
 } // namespace
 

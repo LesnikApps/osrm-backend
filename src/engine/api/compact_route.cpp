@@ -398,36 +398,4 @@ void makeCompactRoute(const CHFacade &facade,
         result);
 }
 
-void makeCompactRoute(const datafacade::BaseDataFacade &facade,
-                      const RouteParameters &parameters,
-                      const InternalRouteResult &route,
-                      const std::vector<PhantomNodeCandidates> &candidates,
-                      const std::vector<util::Coordinate> &inputs,
-                      ResultT &result)
-{
-    const auto count = route.leg_endpoints.size();
-    auto estimated_size = count + 1;
-    for (const auto &path : route.unpacked_path_segments)
-        estimated_size += path.size();
-    CompactRouteWriter writer(facade, parameters, count, estimated_size);
-    for (std::size_t i = 0; i < count; ++i)
-    {
-        const auto &leg = route.leg_endpoints[i];
-        writer.startLeg(leg.source_phantom, route.source_traversed_in_reverse[i]);
-        for (const auto &point : route.unpacked_path_segments[i])
-            writer.append(point.turn_via_node,
-                          coordinateOf(facade, point),
-                          point.turn_edge.value_or(SPECIAL_EDGEID));
-        writer.endLeg(leg.target_phantom.location);
-    }
-    writer.finish(
-        candidates,
-        inputs,
-        [&](std::size_t i)
-        {
-            return i == 0 ? route.leg_endpoints.front().source_phantom.location
-                          : route.leg_endpoints[i - 1].target_phantom.location;
-        },
-        result);
-}
 } // namespace osrm::engine::api

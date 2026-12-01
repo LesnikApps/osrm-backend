@@ -1,6 +1,4 @@
 #include "../common/temporary_file.hpp"
-#include "coordinates.hpp"
-#include "equal_json.hpp"
 #include "extractor/edge_based_graph_factory.hpp"
 #include "extractor/files.hpp"
 #include "guidance/compact_turn_data.hpp"
@@ -8,10 +6,6 @@
 #include "engine/datafacade/mmap_memory_allocator.hpp"
 #include "osrm/customizer.hpp"
 #include "osrm/customizer_config.hpp"
-#include "osrm/engine_config.hpp"
-#include "osrm/nearest_parameters.hpp"
-#include "osrm/osrm.hpp"
-#include "osrm/route_parameters.hpp"
 #include <boost/test/unit_test.hpp>
 #include <fstream>
 #include <thread>
@@ -61,15 +55,6 @@ struct CustomizationFixture
         return traffic;
     }
 };
-osrm::OSRM loadMLD(const std::filesystem::path &path, bool mmap)
-{
-    osrm::EngineConfig config;
-    config.storage_config = {path};
-    config.algorithm = osrm::EngineConfig::Algorithm::MLD;
-    config.use_shared_memory = false;
-    config.use_mmap = mmap;
-    return osrm::OSRM(config);
-}
 } // namespace
 BOOST_AUTO_TEST_SUITE(library_customize)
 BOOST_AUTO_TEST_CASE(invalid_config)
@@ -93,26 +78,6 @@ BOOST_FIXTURE_TEST_CASE(single_compact_representation, CustomizationFixture)
                                                osrm::storage::tar::FileReader::VerifyFingerprint);
         BOOST_CHECK(metrics.HasEntry("/mld/metrics/routability/shared/weights"));
         BOOST_CHECK(!metrics.HasEntry("/mld/metrics/routability/exclude/0/weights"));
-    }
-    osrm::NearestParameters nearest;
-    nearest.coordinates = {get_dummy_location()};
-    osrm::RouteParameters route;
-    route.coordinates = get_locations_in_big_component();
-    route.steps = true;
-    for (bool mmap : {false, true})
-    {
-        osrm::json::Object a, b, route_a, route_b;
-        {
-            auto before = loadMLD(Source, mmap);
-            BOOST_CHECK(before.Nearest(nearest, a) == osrm::Status::Ok);
-            BOOST_CHECK(before.Route(route, route_a) == osrm::Status::Ok);
-        }
-        osrm::customize(config);
-        auto after = loadMLD(Source, mmap);
-        BOOST_CHECK(after.Nearest(nearest, b) == osrm::Status::Ok);
-        CHECK_EQUAL_JSON(a, b);
-        BOOST_CHECK(after.Route(route, route_b) == osrm::Status::Ok);
-        CHECK_EQUAL_JSON(route_a, route_b);
     }
 }
 BOOST_FIXTURE_TEST_CASE(compact_geometry_views_round_trip, CustomizationFixture)
@@ -157,11 +122,6 @@ BOOST_FIXTURE_TEST_CASE(repeated_traffic_keeps_original_turn_identities, Customi
     osrm::customize(config);
     BOOST_CHECK(osrm::guidance::readOriginalTurnData(Source.string() + ".edges").Mapping ==
                 identities);
-    auto engine = loadMLD(Source, true);
-    osrm::NearestParameters nearest;
-    nearest.coordinates = {get_dummy_location()};
-    osrm::json::Object result;
-    BOOST_CHECK(engine.Nearest(nearest, result) == osrm::Status::Ok);
 }
 BOOST_FIXTURE_TEST_CASE(redirected_output_uses_the_same_compact_format, CustomizationFixture)
 {

@@ -171,7 +171,7 @@ inline unsigned generateServerProgramOptions(const int argc,
         ("algorithm,a",
          value<EngineConfig::Algorithm>(&config.algorithm)
              ->default_value(EngineConfig::Algorithm::CH, "CH"),
-         "Algorithm to use for the data. Can be CH, MLD.") //
+         "Algorithm to use for the data (CH only).") //
         ("disable-feature-dataset",
          value<std::vector<storage::FeatureDataset>>(&config.disable_feature_dataset)->multitoken(),
          "Disables a feature dataset from being loaded into memory if not needed. Options: "
@@ -257,9 +257,14 @@ inline unsigned generateServerProgramOptions(const int argc,
     }
 
     boost::program_options::notify(option_variables);
+    if (config.algorithm != EngineConfig::Algorithm::CH)
+    {
+        util::Log(logERROR) << "Dudelka runtime requires CH";
+        return INIT_FAILED;
+    }
 #ifdef DUDELKA_CH_MMAP_ONLY
-    if (config.algorithm != EngineConfig::Algorithm::CH || config.use_shared_memory ||
-        !config.use_mmap || !config.memory_file.empty() || !config.dataset_name.empty())
+    if (config.use_shared_memory || !config.use_mmap || !config.memory_file.empty() ||
+        !config.dataset_name.empty())
     {
         util::Log(logERROR) << "Dudelka runtime requires CH and direct mmap";
         return INIT_FAILED;

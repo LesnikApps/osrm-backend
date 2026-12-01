@@ -211,7 +211,6 @@ file(GLOB StorageGlob src/storage/*.cpp)
 file(GLOB ServerGlob src/server/*.cpp src/server/**/*.cpp)
 file(GLOB EngineGlob src/engine/*.cpp src/engine/**/*.cpp)
 if(DUDELKA_CH_MMAP_ONLY)
-  list(FILTER EngineGlob EXCLUDE REGEX "/routing_algorithms/(many_to_many_mld|routing_base_mld)[.]cpp$")
   list(FILTER EngineGlob EXCLUDE REGEX "/datafacade/(process_memory_allocator|shared_memory_allocator)[.]cpp$")
 endif()
 
