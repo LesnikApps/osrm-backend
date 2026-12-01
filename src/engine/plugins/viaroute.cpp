@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <numeric>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace osrm::engine::plugins
@@ -123,7 +124,7 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
             if (!route.is_valid())
                 return false;
 
-            auto inputs = coordinates;
+            std::vector<util::Coordinate> adjusted_coordinates;
             if (smart)
             {
                 auto best = duration(route);
@@ -143,9 +144,10 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
                         locations.push_back(input);
                     return locations;
                 };
-                const auto use_trial = [&](std::vector<PhantomCandidateAlternatives> alternatives)
+                const auto use_trial = [&](auto &&alternatives)
                 {
-                    auto snapped = SnapPhantomNodes(std::move(alternatives));
+                    auto snapped =
+                        SnapPhantomNodes(std::forward<decltype(alternatives)>(alternatives));
                     auto trial = run_search(snapped);
                     if (!trial.is_valid())
                         return false;
@@ -199,12 +201,14 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
                                 const auto target = matrix.coordinates[column];
                                 // A table's interior positions have the via role in open areas.
                                 // Ordinary road phantoms can be reused directly.
-                                if (start != inputs.front())
+                                const auto start_changed = start != coordinates.front();
+                                const auto target_changed = target != coordinates.back();
+                                if (start_changed)
                                     phantom_node_pairs.front() =
                                         row == 0 || facade.GetOpenAreasAt(start).empty()
                                             ? std::move(alternatives[row])
                                             : GetPhantomNode(facade, route_parameters, 0, start);
-                                if (target != inputs.back())
+                                if (target_changed)
                                     phantom_node_pairs.back() =
                                         column + 1 == alternatives.size() ||
                                                 facade.GetOpenAreasAt(target).empty()
@@ -212,8 +216,9 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
                                             : GetPhantomNode(facade, route_parameters, 1, target);
                                 if (!phantom_node_pairs.front().first.empty() &&
                                     !phantom_node_pairs.back().first.empty() &&
-                                    use_trial(std::move(phantom_node_pairs)))
-                                    inputs = {start, target};
+                                    use_trial(std::move(phantom_node_pairs)) &&
+                                    (start_changed || target_changed))
+                                    adjusted_coordinates = {start, target};
                             }
                         }
                     }
@@ -227,11 +232,16 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
                                 facade, route_parameters, coordinates.size() - 1, target);
                             if (!phantom_node_pairs.back().first.empty() &&
                                 use_trial(phantom_node_pairs))
-                                inputs.back() = target;
+                            {
+                                if (adjusted_coordinates.empty())
+                                    adjusted_coordinates = coordinates;
+                                adjusted_coordinates.back() = target;
+                            }
                         }
                     }
                 }
             }
+            const auto &inputs = adjusted_coordinates.empty() ? coordinates : adjusted_coordinates;
             api::makeCompactRoute(
                 route_facade, route_parameters, route, snapped_phantoms, inputs, result);
             return true;

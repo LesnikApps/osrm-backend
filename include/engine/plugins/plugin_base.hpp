@@ -18,6 +18,7 @@
 #include <format>
 #include <iterator>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <util/log.hpp>
@@ -92,70 +93,14 @@ class BasePlugin
 
     // Decides whether to use the phantom candidates from big or small components if both are found.
     std::vector<PhantomNodeCandidates>
-    SnapPhantomNodes(std::vector<PhantomCandidateAlternatives> alternatives_list) const
+    SnapPhantomNodes(const std::vector<PhantomCandidateAlternatives> &alternatives_list) const
+    { return selectPhantomNodes<false>(alternatives_list); }
+
+    std::vector<PhantomNodeCandidates>
+    SnapPhantomNodes(std::vector<PhantomCandidateAlternatives> &&alternatives_list) const
     {
-        // are all phantoms from a tiny cc?
-        const auto all_in_same_tiny_component =
-            [](const std::vector<PhantomCandidateAlternatives> &alts_list)
-        {
-            return std::any_of(
-                alts_list.front().first.begin(),
-                alts_list.front().first.end(),
-                // For each of the first possible phantoms, check if all other
-                // positions in the list have a phantom from the same small component.
-                [&](const PhantomNode &phantom)
-                {
-                    if (!phantom.component.is_tiny)
-                    {
-                        return false;
-                    }
-                    const auto component_id = phantom.component.id;
-                    return std::all_of(
-                        std::next(alts_list.begin()),
-                        std::end(alts_list),
-                        [component_id](const PhantomCandidateAlternatives &alternatives)
-                        { return candidatesHaveComponent(alternatives.first, component_id); });
-                });
-        };
-
-        // Move the alternative into the final list
-        const auto fallback_to_big_component = [](PhantomCandidateAlternatives &alternatives)
-        {
-            auto no_big_alternative = alternatives.second.empty();
-            return no_big_alternative ? std::move(alternatives.first)
-                                      : std::move(alternatives.second);
-        };
-
-        // Move the alternative into the final list
-        const auto use_closed_phantom = [](PhantomCandidateAlternatives &alternatives)
-        { return std::move(alternatives.first); };
-
-        const auto no_alternatives =
-            std::all_of(alternatives_list.begin(),
-                        alternatives_list.end(),
-                        [](const PhantomCandidateAlternatives &alternatives)
-                        { return alternatives.second.empty(); });
-
-        std::vector<PhantomNodeCandidates> snapped_phantoms;
-        snapped_phantoms.reserve(alternatives_list.size());
-        // The only case we don't snap to the big component if all phantoms are in the same small
-        // component
-        if (no_alternatives || all_in_same_tiny_component(alternatives_list))
-        {
-            std::transform(alternatives_list.begin(),
-                           alternatives_list.end(),
-                           std::back_inserter(snapped_phantoms),
-                           use_closed_phantom);
-        }
-        else
-        {
-            std::transform(alternatives_list.begin(),
-                           alternatives_list.end(),
-                           std::back_inserter(snapped_phantoms),
-                           fallback_to_big_component);
-        }
-
-        return snapped_phantoms;
+        auto owned_alternatives = std::move(alternatives_list);
+        return selectPhantomNodes<true>(owned_alternatives);
     }
 
     // Falls back to default_radius for non-set radii
@@ -288,6 +233,47 @@ class BasePlugin
     }
 
     const std::optional<double> default_radius;
+
+  private:
+    template <bool move_candidates, typename AlternativesList>
+    static std::vector<PhantomNodeCandidates>
+    selectPhantomNodes(AlternativesList &alternatives_list)
+    {
+        const auto no_alternatives = std::ranges::all_of(alternatives_list,
+                                                         [](const auto &alternatives)
+                                                         { return alternatives.second.empty(); });
+        const auto all_in_same_tiny_component = [&]
+        {
+            // Look for a tiny component shared by the closest candidates at every waypoint.
+            return std::ranges::any_of(
+                alternatives_list.front().first,
+                [&](const PhantomNode &phantom)
+                {
+                    if (!phantom.component.is_tiny)
+                        return false;
+                    const auto component_id = phantom.component.id;
+                    return std::all_of(
+                        std::next(alternatives_list.begin()),
+                        alternatives_list.end(),
+                        [component_id](const auto &alternatives)
+                        { return candidatesHaveComponent(alternatives.first, component_id); });
+                });
+        };
+        const auto use_closest = no_alternatives || all_in_same_tiny_component();
+
+        std::vector<PhantomNodeCandidates> snapped_phantoms;
+        snapped_phantoms.reserve(alternatives_list.size());
+        for (auto &alternatives : alternatives_list)
+        {
+            auto &selected = use_closest || alternatives.second.empty() ? alternatives.first
+                                                                        : alternatives.second;
+            if constexpr (move_candidates)
+                snapped_phantoms.push_back(std::move(selected));
+            else
+                snapped_phantoms.push_back(selected);
+        }
+        return snapped_phantoms;
+    }
 };
 } // namespace osrm::engine::plugins
 
