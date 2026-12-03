@@ -21,6 +21,8 @@ namespace osrm::contractor
 inline constexpr auto RQL_CRC = "/preprocessing/rql/v1/ebg_crc";
 inline constexpr auto RQL_OFFSETS = "/preprocessing/rql/v1/offsets";
 inline constexpr auto RQL_ARCS = "/preprocessing/rql/v1/arcs";
+inline constexpr auto RQL_INCOMING_OFFSETS = "/preprocessing/rql/v2/incoming_offsets";
+inline constexpr auto RQL_INCOMING_ARCS = "/preprocessing/rql/v2/incoming_arcs";
 inline constexpr double RQL_MAX_DISTANCE_M = std::numeric_limits<std::uint32_t>::max() / 1000.0;
 
 inline std::uint32_t rqlEdgeChecksum(std::span<const extractor::EdgeBasedEdge> edges)
@@ -53,15 +55,6 @@ inline void writeRqlIndex(storage::tar::FileWriter &writer,
         ++offsets[std::size_t{edge.source} + 1];
     }
 
-    std::partial_sum(offsets.begin(), offsets.end(), offsets.begin());
-    std::vector<EdgeID> arcs(offsets.back());
-    // Use the row offsets as write cursors, then restore them in place.
-    for (EdgeID id = 0; id < edges.size(); ++id)
-        if (usable(edges[id]))
-            arcs[offsets[edges[id].source]++] = id;
-    std::move_backward(offsets.begin(), offsets.end() - 1, offsets.end());
-    offsets.front() = 0;
-
     writer.WriteElementCount64(RQL_CRC, 1);
     writer.WriteFrom(RQL_CRC, rqlEdgeChecksum(edges));
     const auto write = [&writer](const std::string &name, const std::vector<EdgeID> &index)
@@ -69,8 +62,26 @@ inline void writeRqlIndex(storage::tar::FileWriter &writer,
         writer.WriteElementCount64(name, index.size());
         writer.WriteFrom(name, index.data(), index.size());
     };
-    write(RQL_OFFSETS, offsets);
-    write(RQL_ARCS, arcs);
+    std::vector<EdgeID> arcs;
+    const auto write_index = [&](bool incoming, const char *row_name, const char *arc_name)
+    {
+        std::partial_sum(offsets.begin(), offsets.end(), offsets.begin());
+        arcs.resize(offsets.back());
+        // Use the row offsets as write cursors, then restore them in place.
+        for (EdgeID id = 0; id < edges.size(); ++id)
+            if (usable(edges[id]))
+                arcs[offsets[incoming ? edges[id].target : edges[id].source]++] = id;
+        std::move_backward(offsets.begin(), offsets.end() - 1, offsets.end());
+        offsets.front() = 0;
+        write(row_name, offsets);
+        write(arc_name, arcs);
+    };
+    write_index(false, RQL_OFFSETS, RQL_ARCS);
+    std::ranges::fill(offsets, EdgeID{0});
+    for (const auto &edge : edges)
+        if (usable(edge))
+            ++offsets[std::size_t{edge.target} + 1];
+    write_index(true, RQL_INCOMING_OFFSETS, RQL_INCOMING_ARCS);
 }
 
 } // namespace osrm::contractor
