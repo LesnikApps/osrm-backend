@@ -180,6 +180,9 @@ return_code parseArguments(int argc,
         "check-weight-duration",
         boost::program_options::bool_switch(&check_weight_duration),
         "Report unequal stored weights and durations in the existing CH graph and exit")(
+        "rql-index",
+        boost::program_options::bool_switch(&contractor_config.rql_index),
+        "Index immutable edge-expanded records for the standalone RQL engine")(
         "threads,t",
         boost::program_options::value<unsigned int>(&contractor_config.requested_num_threads)
             ->default_value(std::thread::hardware_concurrency()),

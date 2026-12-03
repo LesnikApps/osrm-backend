@@ -3,6 +3,7 @@
 #include "contractor/graph_contractor.hpp"
 #include "contractor/graph_contractor_adaptors.hpp"
 #include "contractor/metric_validation.hpp"
+#include "contractor/rql_index.hpp"
 #include "extractor/files.hpp"
 
 #include "storage/storage.hpp"
@@ -32,7 +33,8 @@ void writeDurationGraph(const std::filesystem::path &path,
                         const QueryGraph &graph,
                         const std::vector<std::vector<bool>> &filters,
                         std::uint32_t connectivity_checksum,
-                        const guidance::QueryTurnData &turns)
+                        const guidance::QueryTurnData &turns,
+                        const std::vector<extractor::EdgeBasedEdge> *rql_edges)
 {
     for (const auto edge : util::irange(0u, graph.GetNumberOfEdges()))
     {
@@ -100,6 +102,8 @@ void writeDurationGraph(const std::filesystem::path &path,
             storage::serialization::write(writer, name, filter);
     }
     turns.write(writer, "/ch", true);
+    if (rql_edges)
+        writeRqlIndex(writer, graph.GetNumberOfNodes(), *rql_edges);
     writer.Close();
 }
 } // namespace
@@ -107,6 +111,17 @@ void writeDurationGraph(const std::filesystem::path &path,
 
 int Contractor::Run()
 {
+    if (config.rql_index)
+    {
+#ifdef DUDELKA_CH_MMAP_ONLY
+        if (!config.updater_config.segment_speed_lookup_paths.empty() ||
+            !config.updater_config.turn_penalty_lookup_paths.empty() ||
+            config.updater_config.valid_now)
+            throw util::exception("RQL v1 requires static extraction metrics");
+#else
+        throw util::exception("RQL indexing requires DUDELKA_CH_MMAP_ONLY");
+#endif
+    }
     tbb::global_control gc(tbb::global_control::max_allowed_parallelism,
                            config.requested_num_threads);
 
@@ -199,11 +214,16 @@ int Contractor::Run()
         util::Log() << "Contraction took " << TIMER_SEC(contraction) << " sec";
 
 #ifdef DUDELKA_CH_MMAP_ONLY
+        if (config.rql_index &&
+            (edge_filters.empty() ||
+             !std::ranges::all_of(edge_filters.front(), [](bool enabled) { return enabled; })))
+            throw util::exception("RQL requires an unfiltered base CH metric");
         writeDurationGraph(config.GetOutputPath(".osrm.hsgr"),
                            query_graph,
                            edge_filters,
                            connectivity_checksum,
-                           turns);
+                           turns,
+                           config.rql_index ? &edge_based_edge_list : nullptr);
 #else
         std::unordered_map<std::string, ContractedMetric> metrics;
         metrics.emplace(properties.GetWeightName(),
