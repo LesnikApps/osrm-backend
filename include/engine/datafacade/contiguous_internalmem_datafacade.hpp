@@ -4,6 +4,7 @@
 #include "engine/datafacade/algorithm_datafacade.hpp"
 #include "engine/datafacade/contiguous_block_allocator.hpp"
 #include "engine/datafacade/datafacade_base.hpp"
+#include "engine/datafacade/directed_geometry_view.hpp"
 
 #include "engine/algorithm.hpp"
 #include "engine/approach.hpp"
@@ -336,6 +337,12 @@ class ContiguousInternalMemoryDataFacadeBase : public BaseDataFacade
 
     NodeReverseRange GetUncompressedReverseGeometry(const PackedGeometryID id) const override final
     { return segment_data.GetReverseGeometry(id); }
+
+    DirectedGeometryView GetDirectedGeometry(const NodeID node) const
+    {
+        const auto geometry = GetGeometryIndex(node);
+        return {segment_data.GetForwardGeometry(geometry.id), geometry.forward != 0};
+    }
 
     DurationForwardRange
     GetUncompressedForwardDurations(const PackedGeometryID id) const override final
