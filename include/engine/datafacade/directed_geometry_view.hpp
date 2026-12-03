@@ -15,6 +15,7 @@ struct DirectedGeometryView
     bool forward;
 
     NodeID entry() const { return forward ? nodes.front() : nodes.back(); }
+    NodeID exit() const { return forward ? nodes.back() : nodes.front(); }
 
     template <class Visitor> bool visit(Visitor visitor) const
     {
