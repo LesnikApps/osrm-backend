@@ -23,12 +23,17 @@ def workloads(points):
     duration = f"{table}&annotations=duration"
     distance = f"{table}&annotations=duration,distance"
     trip = "/trip/v1/foot/" + ";".join(points[:9]) + "?order_only=true"
-    route = (
-        "/route/v1/foot/" + ";".join(points[-4:]) +
-        "?compact=true&navigation_stress=true&overview=full&geometries=polyline6"
+    fixed_trip = (
+        "/trip/v1/foot/" + ";".join(points[:15]) +
+        "?order_only=true&roundtrip=false&source=first&destination=last"
     )
+    compact = "?compact=true&navigation_stress=true&overview=full&geometries=polyline6"
+    route = "/route/v1/foot/" + ";".join(points[-4:]) + compact
+    pair = "/route/v1/foot/" + ";".join(points[:2]) + compact + "&smart_snap=initial_pair"
+    last = "/route/v1/foot/" + ";".join(points[:12]) + compact + "&smart_snap=last_waypoint"
     return {"duration": [duration], "distance": [distance], "trip": [trip],
-            "route": [route], "mixed": [duration, trip, distance, route]}
+            "route": [route], "mixed": [duration, trip, distance, route],
+            "smart_pair": [pair], "smart_last": [last], "trip_fixed": [fixed_trip]}
 
 
 def proc_fields(path, *fields):
@@ -59,7 +64,7 @@ def request(connection, path):
     return body
 
 
-def run(args, binary, paths):
+def run(args, binary, samples):
     prefix = [] if args.server_cpu is None else ["taskset", "-c", str(args.server_cpu)]
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -82,15 +87,15 @@ def run(args, binary, paths):
                 time.sleep(0.005)
         startup_ms = (time.perf_counter() - started) * 1000
         startup_pss = pss(proc)
-        for _ in range(args.warmup):
-            for path in paths:
+        for i in range(args.warmup):
+            for path in samples[i % len(samples)]:
                 request(connection, path)
 
         initial_cpu = cpu_time(proc)
         latency = []
         digest = hashlib.sha256()
-        for _ in range(args.requests):
-            for path in paths:
+        for i in range(args.requests):
+            for path in samples[i % len(samples)]:
                 before = time.perf_counter_ns()
                 body = request(connection, path)
                 latency.append((time.perf_counter_ns() - before) / 1e6)
@@ -126,22 +131,31 @@ def main():
     parser.add_argument("--spread", type=float, default=0.075, help="Coordinate spread in degrees")
     parser.add_argument("--points", type=int, default=80, choices=range(9, 101), metavar="9..100")
     parser.add_argument("--rounds", type=int, default=3)
-    parser.add_argument("--requests", type=int, default=150, help="Repetitions of each request")
+    parser.add_argument("--requests", type=int, default=150, help="Iterations per workload")
+    parser.add_argument("--samples", type=int, default=1,
+                        help="Cycle through this many deterministic coordinate sets")
     parser.add_argument("--warmup", type=int, default=8)
     parser.add_argument("--server-cpu", type=int)
     parser.add_argument("--workload", action="append",
-                        choices=("duration", "distance", "trip", "route", "mixed"))
+                        choices=("duration", "distance", "trip", "route", "mixed",
+                                 "smart_pair", "smart_last", "trip_fixed"))
     args = parser.parse_args()
     if args.rounds < 1 or args.requests < 1 or args.warmup < 0:
         parser.error("rounds and requests must be positive and warmup must be nonnegative")
 
+    if not 1 <= args.samples <= args.requests:
+        parser.error("samples must be between 1 and requests")
+
     randomizer = random.Random(191)
-    points = [
-        ",".join(f"{value + randomizer.uniform(-args.spread, args.spread):.6f}"
-                 for value in args.center)
-        for _ in range(args.points)
-    ]
-    paths_by_workload = workloads(points)
+    paths_by_workload = {}
+    for _ in range(args.samples):
+        points = [
+            ",".join(f"{value + randomizer.uniform(-args.spread, args.spread):.6f}"
+                     for value in args.center)
+            for _ in range(args.points)
+        ]
+        for name, paths in workloads(points).items():
+            paths_by_workload.setdefault(name, []).append(paths)
     expected = {}
     for round_index in range(args.rounds):
         offset = round_index % len(args.binaries)

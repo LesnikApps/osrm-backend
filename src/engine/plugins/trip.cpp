@@ -251,7 +251,8 @@ Status TripPlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithms,
 
     if (fixed_start && fixed_end)
     {
-        ManipulateTableForFSE(source_id, destination_id, result_duration_table);
+        if (number_of_locations > DP_MAX_FEASIBLE)
+            ManipulateTableForFSE(source_id, destination_id, result_duration_table);
     }
     else if (!parameters.roundtrip && fixed_start)
     {
@@ -267,7 +268,8 @@ Status TripPlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithms,
     // get an optimized order in which the destinations should be visited
     if (number_of_locations <= DP_MAX_FEASIBLE)
     {
-        duration_trip = trip::DynamicProgrammingTrip(number_of_locations, result_duration_table);
+        duration_trip = trip::DynamicProgrammingTrip(
+            number_of_locations, result_duration_table, fixed_start && fixed_end);
     }
     else
     {

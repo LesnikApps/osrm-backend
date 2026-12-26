@@ -208,6 +208,8 @@ class BaseDataFacade
     virtual std::size_t GetBearingCount(NodeID node) const
     { return GetBearingClass(node).getAvailableBearings().size(); }
 
+    virtual bool IsNavigationJunction(NodeID node) const { return GetBearingCount(node) >= 3; }
+
     virtual util::guidance::EntryClass GetEntryClass(const EdgeID edge_based_edge_id) const = 0;
 
     virtual bool IsLeftHandDriving(const NodeID edge_based_node_id) const = 0;

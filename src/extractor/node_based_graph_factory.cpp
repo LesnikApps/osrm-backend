@@ -4,12 +4,17 @@
 #include "extractor/heap_pages.hpp"
 #include "storage/io.hpp"
 
+#include "util/hilbert_value.hpp"
 #include "util/log.hpp"
 #include "util/timing_util.hpp"
 
 #include <boost/assert.hpp>
 
+#include <algorithm>
+#include <cstdint>
 #include <set>
+#include <utility>
+#include <vector>
 
 namespace osrm::extractor
 {
@@ -93,7 +98,7 @@ void NodeBasedGraphFactory::Compress(ScriptingEnvironment &scripting_environment
 
 void NodeBasedGraphFactory::CompressGeometry()
 {
-    for (const auto nbg_node_u : util::irange(0u, compressed_output_graph.GetNumberOfNodes()))
+    const auto pack = [&](const NodeID nbg_node_u)
     {
         for (EdgeID nbg_edge_id : compressed_output_graph.GetAdjacentEdgeRange(nbg_node_u))
         {
@@ -133,7 +138,31 @@ void NodeBasedGraphFactory::CompressGeometry()
                                                                           false};
             compressed_edge_container.releaseEquivalentEdgeGeometry(edge_id_1, edge_id_2);
         }
+    };
+
+    const auto nodes = util::irange(0u, compressed_output_graph.GetNumberOfNodes());
+#ifdef DUDELKA_CH_MMAP_ONLY
+    // Cluster geometry records before assigning IDs. Keep the original edge orientation
+    // and break spatial ties by node ID so later consumers see a deterministic mapping.
+    std::vector<std::pair<std::uint64_t, NodeID>> order;
+    for (const auto node : nodes)
+    {
+        for (const auto edge : compressed_output_graph.GetAdjacentEdgeRange(node))
+        {
+            if (node < compressed_output_graph.GetTarget(edge))
+            {
+                order.emplace_back(util::GetHilbertCode(coordinates[node]), node);
+                break;
+            }
+        }
     }
+    std::ranges::sort(order);
+    for (const auto &entry : order)
+        pack(entry.second);
+#else
+    for (const auto node : nodes)
+        pack(node);
+#endif
 }
 
 void NodeBasedGraphFactory::CompressAnnotationData()

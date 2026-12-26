@@ -88,7 +88,7 @@ class CompactRouteWriter
                     junctions.insert(*pending_junction);
                 pending_junction.reset();
                 // Guidance promotes a short first maneuver to the departure.
-                if ((!first_turn || since_turn > 1.) && facade.GetBearingCount(node) >= 3)
+                if ((!first_turn || since_turn > 1.) && facade.IsNavigationJunction(node))
                     pending_junction = junctionKey(coord);
                 first_turn = false;
                 since_turn = 0.;
@@ -250,11 +250,12 @@ CompactRoute prepareCompactRoute(const datafacade::BaseDataFacade &facade,
     return route;
 }
 
-EdgeDuration compactRouteDuration(const CHFacade &facade, const CompactRoute &route)
+CompactDurations compactRouteDurations(const CHFacade &facade, const CompactRoute &route)
 {
-    EdgeDuration duration{0};
+    CompactDurations durations;
     for (std::size_t i = 0; i < route.packed.legs.size(); ++i)
     {
+        durations.Prefix = durations.Total;
         const auto &leg = route.packed.legs[i];
         const auto &source = leg.endpoints.source_phantom;
         const auto &target = leg.endpoints.target_phantom;
@@ -265,12 +266,12 @@ EdgeDuration compactRouteDuration(const CHFacade &facade, const CompactRoute &ro
             auto previous = source.location;
             for (const auto bend : geodesic.bends)
             {
-                duration +=
+                durations.Total +=
                     walkDuration(greatCircleDistance(previous, bend) / geodesic.walking_speed);
                 previous = bend;
             }
-            duration += walkDuration(greatCircleDistance(previous, target.location) /
-                                     geodesic.walking_speed);
+            durations.Total += walkDuration(greatCircleDistance(previous, target.location) /
+                                            geodesic.walking_speed);
             continue;
         }
 
@@ -289,12 +290,12 @@ EdgeDuration compactRouteDuration(const CHFacade &facade, const CompactRoute &ro
             leg.endpoints,
             [&](GeometryID geometry, auto, auto begin, auto end, EdgeID turn)
             {
-                const auto append = [&](const auto &durations)
+                const auto append = [&](const auto &segments)
                 {
                     const bool forward = begin < end;
                     for (auto j = begin; j != end;)
                     {
-                        auto stretch = alias_cast<EdgeDuration>(durations[j]);
+                        auto stretch = alias_cast<EdgeDuration>(segments[j]);
                         forward ? ++j : --j;
                         if (j == end && turn != SPECIAL_EDGEID)
                             stretch +=
@@ -324,9 +325,9 @@ EdgeDuration compactRouteDuration(const CHFacade &facade, const CompactRoute &ro
             leg_duration += walkDuration(area_leg->departure->seconds);
         if (area_leg && area_leg->arrival)
             leg_duration += walkDuration(area_leg->arrival->seconds);
-        duration += leg_duration;
+        durations.Total += leg_duration;
     }
-    return duration;
+    return durations;
 }
 
 void makeCompactRoute(const CHFacade &facade,

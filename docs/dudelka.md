@@ -249,24 +249,84 @@ leg, and the last offset indexes the final point. The normal Route serializer
 still serves requests for turn-by-turn steps and other overview types.
 
 `navigation_stress=true` counts distinct locations with at least three
-intersection bearings. It reads the mapped bearing class range and handles
-short departure and arrival maneuvers without constructing steps. Compact
-geometry uses the full coordinates before guidance endpoint trimming.
+intersection bearings. Production extraction writes one bit per node in
+`/common/intersection_bearings/navigation_junctions` in `.osrm.icd`. The loader
+checks the dimensions against the coordinate count. Older graphs fall back
+to the bearing class range. Guided requests still use the full bearings.
+Compact routes handle short departure and arrival maneuvers without building
+steps and use the full coordinates before guidance endpoint trimming.
 
 `smart_snap=initial_pair` considers two-point endpoints and
 `smart_snap=last_waypoint` considers the last point. Candidate selection keeps
 the existing five-nearest search, strict 40 m cutoff, and 120 s improvement
-threshold. Pair selection uses the duration matrix, while multi-waypoint
-selection uses the original route duration and retains the winning path.
+threshold. Production pair searches bound the duration matrix by the
+largest time that could win. The reverse search allows for negative source
+offsets. Public Table and Trip requests always compute the full matrix.
+
+When U-turns are allowed, the original route has no area adjustments and
+none of the first point's closest candidates is on a tiny component, the
+earlier legs are independent of the last snap. The router scores the final
+leg with the same via search and adds the saved prefix duration. Promising
+candidates still go through the full route check. Other multi-stop requests
+use the full search for every candidate.
 
 `order_only=true` on Trip returns `order`, the optimized sequence of
 zero-based input indices. It omits the final route search and reconstruction.
+With fixed endpoints the exact solver stores only subsets of the interior
+stops and adds the destination at the end. The 15-stop cutoff and larger-trip
+heuristic are unchanged. Duration matrices with up to 65,535 backward search
+records use a request-local index with 16-bit links. Larger matrices and
+distance queries retain the sorted lookup.
+
 The Rust client requests identity encoding for this local link and reads typed
 responses. Guidance lane shards and maneuver overrides can be omitted with
 `--disable-feature-dataset=GUIDANCE_DETAILS`. Retain intersection bearings
 and turn instructions for native stress counting.
 
+## Spatial layout and rollout
+
+Production extraction visits the lower-numbered endpoint of each compressed
+edge pair in Hilbert order before assigning geometry IDs. Nearby paths share
+more mapped pages for geometry nodes, offsets and costs. Edge orientation
+is preserved. The native developer extractor keeps the previous ordering.
+
+Query improvements work on existing compatible graphs. To use the spatial
+layout and junction bitmap, extract and contract a fresh release with the
+production tools. Run partitioning between those steps if used. Rebuild the
+RQL index with `--rql-index` when needed. Geometry IDs are release-specific,
+so replace the whole bundle together and refresh consumers of geometry IDs.
+
+A local Ural comparison held the CH graph and requests fixed and repacked
+the geometry and edge-based node references in spatial order. One mmap worker
+served 168 requests around Yekaterinburg across compact routing, smart snaps
+and duration tables. All four layouts returned identical HTTP bodies.
+Process PSS after the workload was 183.7 MiB with the original layout,
+171.9 MiB with only the bitmap, 117.3 MiB with only the spatial layout and
+105.4 MiB with both. This measures a localized workload on Docker Desktop.
+A broader geographic spread or guided routes can bring more pages into memory.
+
 ## CPU and profiling
+
+A separate Ural run compared the router at `d6dfa0e16` with these query
+changes on the same original graph. The test used GCC 14.2 Release without
+LTO, one pinned CH mmap worker on Docker Desktop and five rounds with
+alternating binary order. Values are median router CPU milliseconds per
+request across rounds. Each round used 36 distinct routes or tables and
+12 fixed-endpoint trips. Walking edits use consecutive input points spaced
+80–400 m apart. City points were sampled independently in the same area.
+
+| Request | Walking edits, before → after | City points, before → after |
+| --- | ---: | ---: |
+| Two-point initial pair | 2.921 → 0.712 | 3.702 → 2.820 |
+| Four-point last waypoint | 1.461 → 0.907 | 7.301 → 4.101 |
+| Twelve-point last waypoint | 5.137 → 2.263 | 25.379 → 10.602 |
+| Fifteen-stop order-only Trip | 13.651 → 9.970 | 14.504 → 11.017 |
+| 16 × 16 duration Table | 10.640 → 10.110 | 11.880 → 11.865 |
+
+All 1,038 sampled HTTP responses matched byte for byte, including additional
+cases for duplicate stops, continuation, endpoint constraints and larger
+tables. Table CPU changed little on independent city points. These figures
+describe local workloads and do not predict production CPU or latency.
 
 The amd64 Docker build tunes GCC for Cascade Lake and retains the generic
 amd64 instruction set. `--build-arg OSRM_CPU_TUNE=generic` builds a control.
@@ -298,6 +358,15 @@ mixed workload. It also checks HTTP response bodies across the builds.
 ```sh
 python3 scripts/ch_benchmark.py region.osrm ./baseline/osrm-routed ./build/osrm-routed \
     --center 60.60 56.84 --rounds 3 --requests 40
+```
+
+Use `--samples` to cycle through deterministic coordinate sets. For example,
+compare the client's two smart-snap modes and fixed-endpoint Trip on 24 sets.
+
+```sh
+python3 scripts/ch_benchmark.py region.osrm ./baseline/osrm-routed ./build/osrm-routed \
+    --center 60.60 56.84 --spread 0.02 --samples 24 --warmup 24 --requests 120 \
+    --workload smart_pair --workload smart_last --workload trip_fixed
 ```
 
 The smoke script builds a small walking graph, checks the real HTTP contract

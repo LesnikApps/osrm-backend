@@ -57,6 +57,39 @@ BOOST_AUTO_TEST_CASE(dp_equals_bruteforce_small)
     BOOST_CHECK_EQUAL(cost_bf, cost_dp);
 }
 
+BOOST_AUTO_TEST_CASE(fixed_endpoints_match_constrained_cycle)
+{
+    // Match the previous forced-cycle encoding, including ties and the two-stop case.
+    for (std::size_t n = 2; n <= 15; ++n)
+    {
+        for (const unsigned modulus : {1u, 7u})
+        {
+            std::vector<EdgeDuration> costs;
+            for (std::size_t i = 0; i < n; ++i)
+                for (std::size_t j = 0; j < n; ++j)
+                    costs.push_back(
+                        EdgeDuration{static_cast<int>((i * i + i * j + 3 * j) % modulus)});
+
+            DistTableWrapper<EdgeDuration> matrix(costs, n);
+            const auto actual = DynamicProgrammingTrip(n, matrix, true);
+            BOOST_REQUIRE_EQUAL(actual.size(), n);
+            BOOST_CHECK_EQUAL(actual.front(), 0u);
+            BOOST_CHECK_EQUAL(actual.back(), n - 1);
+
+            for (std::size_t i = 0; i < n; ++i)
+            {
+                matrix.SetValue(i, 0, INVALID_EDGE_DURATION);
+                matrix.SetValue(n - 1, i, INVALID_EDGE_DURATION);
+            }
+            matrix.SetValue(n - 1, 0, EdgeDuration{0});
+            matrix.SetValue(0, n - 1, INVALID_EDGE_DURATION);
+            const auto expected = DynamicProgrammingTrip(n, matrix);
+            BOOST_CHECK_EQUAL_COLLECTIONS(
+                actual.begin(), actual.end(), expected.begin(), expected.end());
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(dp_single_node)
 {
     const std::size_t n = 1;

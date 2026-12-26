@@ -94,6 +94,14 @@ class RoutingAlgorithms final : public RoutingAlgorithmsInterface
         if (waypoint_candidates.size() == 2)
             return routing_algorithms::directPackedShortestPathSearch(
                 heaps, *facade, {waypoint_candidates[0], waypoint_candidates[1]});
+        return packedViaPathSearch(waypoint_candidates, continue_straight_at_waypoint);
+    }
+
+    PackedRouteResult
+    packedViaPathSearch(const std::vector<PhantomNodeCandidates> &waypoint_candidates,
+                        std::optional<bool> continue_straight_at_waypoint) const
+        requires std::is_same_v<Algorithm, routing_algorithms::ch::Algorithm>
+    {
         return routing_algorithms::packedShortestPathSearch(
             heaps, *facade, waypoint_candidates, continue_straight_at_waypoint);
     }

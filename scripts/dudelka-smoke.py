@@ -85,7 +85,7 @@ def run_smoke(tools, runtime):
             "enable_area_meshing = true\nreturn dofile('/opt/foot.lua')\n", encoding="utf-8")
         mount = str(Path(tmp).resolve()) + ":/data"
         docker("run", "--rm", "-v", mount, tools, "osrm-extract",
-               "-t", "1", "-p", "/data/foot_area.lua", "/data/tiny.osm")
+               "-t", "1", "--small-component-size", "0", "-p", "/data/foot_area.lua", "/data/tiny.osm")
         assert not stale_names.exists()
         docker("run", "--rm", "-v", mount, tools, "osrm-partition",
                "--ch-only", "-t", "1", "/data/tiny.osrm")
@@ -146,6 +146,30 @@ def run_smoke(tools, runtime):
                 with nodes.open("r+b") as output:
                     output.seek(offset)
                     output.write(original)
+
+        intersections = query / "tiny.osrm.icd"
+        with tarfile.open(intersections) as archive:
+            prefix = "/common/intersection_bearings/"
+            bitmap = archive.getmember(prefix + "navigation_junctions")
+            meta = archive.getmember(bitmap.name + ".meta")
+            count = int.from_bytes(archive.extractfile(meta).read(), "little")
+            assert count == archive.getmember(prefix + "node_to_class_id16").size // 2
+            assert bitmap.size == ((count + 63) // 64) * 8
+            flags = int.from_bytes(archive.extractfile(bitmap).read(), "little")
+            assert flags != 0 and flags >> count == 0
+        with intersections.open("r+b") as output:
+            output.seek(meta.offset_data)
+            output.write((count + 1).to_bytes(8, "little"))
+        try:
+            corrupt = subprocess.run(
+                ["docker", "run", "--rm", "-v", mount + ":ro", runtime, "osrm-routed",
+                 "--trial=1", "/data/tiny.osrm"], capture_output=True, text=True, timeout=20)
+            assert corrupt.returncode != 0 and "Invalid navigation junction bitmap" in (
+                corrupt.stdout + corrupt.stderr)
+        finally:
+            with intersections.open("r+b") as output:
+                output.seek(meta.offset_data)
+                output.write(count.to_bytes(8, "little"))
 
         graph = query / "tiny.osrm.hsgr"
         with tarfile.open(graph) as archive:
@@ -241,6 +265,13 @@ def run_smoke(tools, runtime):
             distance = request(base, "table", area_table_points, annotations="distance")
             assert both["durations"] == duration["durations"]
             assert both["distances"] == distance["distances"]
+            # Exercise collisions, duplicate columns, reverse travel and source offsets.
+            shared = "3.0013,45;3.0027,45;3.0016,45;3.0013,45;3.001,45.001"
+            for indices in ({}, dict(sources="2;0;4", destinations="0;1;3;2")):
+                combined = request(base, "table", shared, annotations="duration,distance", **indices)
+                times = request(base, "table", shared, annotations="duration", **indices)
+                assert times["durations"] == combined["durations"]
+                assert all(row[0] == row[2 if indices else 3] for row in times["durations"])
             trip = request(base, "trip", "3.000,45.000;3.001,45.001;3.003,45.000",
                            roundtrip="false", source="first", destination="last",
                            geometries="polyline", steps="false")
@@ -296,6 +327,19 @@ def run_smoke(tools, runtime):
                 smarter = request(base, "route", detour, smart_snap=snap, **compact_options)
                 assert smarter["distance"] < baseline["distance"] - 150, (snap, baseline, smarter)
                 assert smarter["input_waypoints"][-1] == [3.002, 45.0]
+            # A change of final snap must leave the preceding legs intact.
+            prefix_points = "3.000,45;3.001,45.001;3.001,45"
+            for straight in ("false", "true"):
+                params = dict(compact_options, continue_straight=straight)
+                trial = request(base, "route", prefix_points + ";3.002,45.00018",
+                                smart_snap="last_waypoint", **params)
+                expected = request(base, "route", prefix_points + ";3.002,45", **params)
+                assert trial == expected, (straight, trial, expected)
+            for points in ("3.0013,45;3.0016,45", "3.001,45;3.001,45;3.001,45"):
+                plain = request(base, "route", points, **compact_options)
+                snapped = request(base, "route", points, smart_snap="last_waypoint",
+                                  **compact_options)
+                assert snapped == plain
             probe = request(base, "route", coords, overview="false", steps="false",
                             alternatives="false")
             assert probe["routes"][0]["duration"] == route["duration"]

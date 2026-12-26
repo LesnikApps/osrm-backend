@@ -2,9 +2,13 @@
 #include "engine/routing_algorithms/routing_base_ch.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <ranges>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -67,6 +71,59 @@ struct DistanceBucket : Bucket
 
 template <bool CALCULATE_DISTANCE>
 using TableBucket = std::conditional_t<CALCULATE_DISTANCE, DistanceBucket, Bucket>;
+
+// Small duration matrices have few columns per middle node. Keep the
+// column-major buckets in place and link matching nodes instead of sorting.
+class BucketIndex
+{
+    using Index = std::uint16_t;
+    static constexpr auto End = std::numeric_limits<Index>::max();
+    std::vector<Index> m_heads;
+    std::vector<Index> m_next;
+
+  public:
+    template <typename T> explicit BucketIndex(std::vector<T> &buckets)
+    {
+        if constexpr (std::is_same_v<T, Bucket>)
+        {
+            if (buckets.size() <= End)
+            {
+                m_heads.assign(std::bit_ceil(buckets.size()), End);
+                m_next.resize(buckets.size());
+                for (auto i = buckets.size(); i > 0; --i)
+                {
+                    const auto slot = buckets[i - 1].middle_node & (m_heads.size() - 1);
+                    m_next[i - 1] = std::exchange(m_heads[slot], static_cast<Index>(i - 1));
+                }
+                return;
+            }
+        }
+        std::ranges::sort(buckets,
+                          [](const auto &a, const auto &b)
+                          {
+                              return std::tie(a.middle_node, a.column_index) <
+                                     std::tie(b.middle_node, b.column_index);
+                          });
+    }
+
+    template <typename T, typename Callback>
+    void visit(const std::vector<T> &buckets, NodeID node, Callback apply) const
+    {
+        if constexpr (std::is_same_v<T, Bucket>)
+        {
+            if (!m_heads.empty())
+            {
+                for (auto i = m_heads[node & (m_heads.size() - 1)]; i != End; i = m_next[i])
+                    if (buckets[i].middle_node == node)
+                        apply(buckets[i]);
+                return;
+            }
+        }
+        for (const auto &bucket :
+             std::ranges::equal_range(buckets, node, std::ranges::less{}, &Bucket::middle_node))
+            apply(bucket);
+    }
+};
 
 struct LoopMetrics
 {
@@ -148,6 +205,7 @@ void forwardRoutingStep(
     const std::size_t row_offset,
     TableHeap &query_heap,
     const std::vector<TableBucket<CALCULATE_DISTANCE>> &search_space_with_buckets,
+    const BucketIndex &index,
     std::vector<EdgeWeight> &weights_table,
     std::vector<EdgeDuration> &durations_table,
     std::vector<EdgeDistance> &distances_table)
@@ -155,9 +213,7 @@ void forwardRoutingStep(
     const auto &heap_node = query_heap.DeleteMinGetHeapNode();
     const auto storage_index = query_heap.getStorageIndex(heap_node);
 
-    const auto buckets = std::ranges::equal_range(
-        search_space_with_buckets, heap_node.node, std::ranges::less{}, &Bucket::middle_node);
-    for (const auto &bucket : buckets)
+    const auto update = [&](const auto &bucket)
     {
         const auto entry = row_offset + bucket.column_index;
         auto &current_weight = weights_table[entry];
@@ -172,10 +228,10 @@ void forwardRoutingStep(
         {
             const auto loop = getLoopMetrics<CALCULATE_DISTANCE>(facade, heap_node.node);
             if (loop.weight == INVALID_EDGE_WEIGHT)
-                continue;
+                return;
             new_weight += loop.weight;
             if (new_weight - approach < EdgeWeight{0})
-                continue;
+                return;
 
             current_weight = std::min(current_weight, new_weight);
             current_duration = std::min(current_duration, new_duration + loop.duration);
@@ -197,7 +253,8 @@ void forwardRoutingStep(
             if constexpr (CALCULATE_DISTANCE)
                 distances_table[entry] = query_heap.distances[storage_index] + bucket.distance;
         }
-    }
+    };
+    index.visit(search_space_with_buckets, heap_node.node, update);
 
     relaxOutgoingEdges<FORWARD_DIRECTION, CALCULATE_DISTANCE>(
         facade, heap_node, storage_index, query_heap);
@@ -232,7 +289,8 @@ searchTable(const CHGraphFacade &facade,
             const std::vector<PhantomNodeCandidates> &candidates_list,
             const std::vector<std::size_t> &source_indices,
             const std::vector<std::size_t> &target_indices,
-            TableHeap &query_heap)
+            TableHeap &query_heap,
+            const EdgeDuration duration_limit = MAXIMAL_EDGE_DURATION)
 {
     const auto number_of_targets = target_indices.size();
     const auto number_of_entries = source_indices.size() * number_of_targets;
@@ -243,6 +301,34 @@ searchTable(const CHGraphFacade &facade,
                                               MAXIMAL_EDGE_DISTANCE);
     std::vector<TableBucket<CALCULATE_DISTANCE>> search_space_with_buckets;
 
+    // Production weights equal durations. Target seeds are nonnegative, but
+    // the reverse search must allow for the most negative source offset.
+    auto forward_limit = INVALID_EDGE_WEIGHT;
+    auto reverse_limit = INVALID_EDGE_WEIGHT;
+#ifdef DUDELKA_CH_MMAP_ONLY
+    if (duration_limit != MAXIMAL_EDGE_DURATION)
+    {
+        auto min_source = EdgeWeight{0};
+        for (const auto index : source_indices)
+        {
+            for (const auto &source : candidates_list[index])
+            {
+                if (source.IsValidForwardSource())
+                    min_source = std::min(min_source, source.GetForwardWeightAsSource());
+                if (source.IsValidReverseSource())
+                    min_source = std::min(min_source, source.GetReverseWeightAsSource());
+            }
+        }
+        forward_limit = alias_cast<EdgeWeight>(duration_limit);
+        const auto limit =
+            from_alias<std::int64_t>(forward_limit) - from_alias<std::int64_t>(min_source);
+        if (limit < from_alias<std::int64_t>(INVALID_EDGE_WEIGHT))
+            reverse_limit = to_alias<EdgeWeight>(limit);
+    }
+#else
+    (void)duration_limit;
+#endif
+
     // Populate buckets with paths from all accessible nodes to destinations via backward searches.
     for (unsigned column_index = 0; column_index < number_of_targets; ++column_index)
     {
@@ -251,19 +337,14 @@ searchTable(const CHGraphFacade &facade,
             query_heap.distances.clear();
         insertTargetInHeap<CALCULATE_DISTANCE>(query_heap,
                                                candidates_list[target_indices[column_index]]);
-        while (!query_heap.Empty())
+        while (!query_heap.Empty() && query_heap.MinKey() <= reverse_limit)
         {
             backwardRoutingStep<CALCULATE_DISTANCE>(
                 facade, column_index, query_heap, search_space_with_buckets);
         }
     }
 
-    std::ranges::sort(search_space_with_buckets,
-                      [](const auto &a, const auto &b)
-                      {
-                          return std::tie(a.middle_node, a.column_index) <
-                                 std::tie(b.middle_node, b.column_index);
-                      });
+    const BucketIndex index(search_space_with_buckets);
 
     for (std::size_t row_index = 0; row_index < source_indices.size(); ++row_index)
     {
@@ -273,12 +354,13 @@ searchTable(const CHGraphFacade &facade,
         insertSourceInHeap<CALCULATE_DISTANCE>(query_heap,
                                                candidates_list[source_indices[row_index]]);
         const auto row_offset = row_index * number_of_targets;
-        while (!query_heap.Empty())
+        while (!query_heap.Empty() && query_heap.MinKey() <= forward_limit)
         {
             forwardRoutingStep<CALCULATE_DISTANCE>(facade,
                                                    row_offset,
                                                    query_heap,
                                                    search_space_with_buckets,
+                                                   index,
                                                    weights_table,
                                                    durations_table,
                                                    distances_table);
@@ -295,13 +377,15 @@ manyToManySearch(const CHGraphFacade &facade,
                  const std::vector<PhantomNodeCandidates> &candidates_list,
                  const std::vector<std::size_t> &source_indices,
                  const std::vector<std::size_t> &target_indices,
-                 const bool calculate_distance)
+                 const bool calculate_distance,
+                 const EdgeDuration duration_limit)
 {
     static thread_local ch::TableHeap heap(facade.GetNumberOfNodes());
     if (calculate_distance)
         return ch::searchTable<true>(facade, candidates_list, source_indices, target_indices, heap);
 
-    return ch::searchTable<false>(facade, candidates_list, source_indices, target_indices, heap);
+    return ch::searchTable<false>(
+        facade, candidates_list, source_indices, target_indices, heap, duration_limit);
 }
 
 } // namespace osrm::engine::routing_algorithms

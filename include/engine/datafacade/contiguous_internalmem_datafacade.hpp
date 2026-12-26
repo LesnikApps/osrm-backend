@@ -183,6 +183,7 @@ class ContiguousInternalMemoryDataFacadeBase : public BaseDataFacade
     util::vector_view<std::uint32_t> m_open_area_ring_lengths;
 
     std::optional<extractor::IntersectionBearingsView> intersection_bearings_view;
+    util::vector_view<bool> m_navigation_junctions;
 
 #ifndef DUDELKA_CH_MMAP_ONLY
     std::optional<extractor::StringTableView> m_string_table;
@@ -307,6 +308,15 @@ class ContiguousInternalMemoryDataFacadeBase : public BaseDataFacade
         {
             intersection_bearings_view =
                 make_intersection_bearings_view(index, "/common/intersection_bearings");
+            const std::string junctions = "/common/intersection_bearings/navigation_junctions";
+            if (index.HasBlock(junctions))
+            {
+                const auto count = m_coordinate_list.size();
+                if (index.GetBlockEntries(junctions) != count ||
+                    index.GetBlockSize(junctions) != ((count + 63) / 64) * sizeof(std::uint64_t))
+                    throw util::exception("Invalid navigation junction bitmap dimensions");
+                m_navigation_junctions = make_vector_view<bool>(index, junctions);
+            }
             m_entry_class_table = make_entry_classes_view(index, "/common/entry_classes");
         }
 
@@ -580,6 +590,12 @@ class ContiguousInternalMemoryDataFacadeBase : public BaseDataFacade
     {
         CHECK_DATASET_DISABLED(intersection_bearings_view, DATASET_INTERSECTION_BEARINGS);
         return intersection_bearings_view->GetBearingRange(node).size();
+    }
+
+    bool IsNavigationJunction(const NodeID node) const override final
+    {
+        return m_navigation_junctions.empty() ? GetBearingCount(node) >= 3
+                                              : m_navigation_junctions[node];
     }
 
     osrm::guidance::TurnBearing PreTurnBearing(const EdgeID edge_based_edge_id) const override final

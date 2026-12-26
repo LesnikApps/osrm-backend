@@ -85,12 +85,15 @@ struct NodeBucket
 
 using CHGraphFacade = datafacade::ContiguousInternalMemoryAlgorithmDataFacade<ch::Algorithm>;
 
+// Smart snapping only needs exact entries at or below duration_limit.
+// Other entries may remain unreachable in a bounded duration-only search.
 std::pair<std::vector<EdgeDuration>, std::vector<EdgeDistance>>
 manyToManySearch(const CHGraphFacade &facade,
                  const std::vector<PhantomNodeCandidates> &candidates_list,
                  const std::vector<std::size_t> &source_indices,
                  const std::vector<std::size_t> &target_indices,
-                 bool calculate_distance);
+                 bool calculate_distance,
+                 EdgeDuration duration_limit = MAXIMAL_EDGE_DURATION);
 
 template <typename Algorithm>
 std::pair<std::vector<EdgeDuration>, std::vector<EdgeDistance>>

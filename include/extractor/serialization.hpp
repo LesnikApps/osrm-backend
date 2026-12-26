@@ -16,6 +16,9 @@
 #include "storage/io.hpp"
 #include "storage/serialization.hpp"
 
+#include <limits>
+#include <type_traits>
+
 namespace osrm::extractor::serialization
 {
 
@@ -55,6 +58,23 @@ inline void write(storage::tar::FileWriter &writer,
                   const detail::IntersectionBearingsContainer<Ownership> &intersection_bearings)
 {
     storage::serialization::write(writer, name + "/bearing_values", intersection_bearings.values_);
+#ifdef DUDELKA_CH_MMAP_ONLY
+    const auto write_junctions = [&](const auto &ids)
+    {
+        using ClassID = typename std::decay_t<decltype(ids)>::value_type;
+        std::vector<bool> junctions(ids.size());
+        for (std::size_t i = 0; i < ids.size(); ++i)
+        {
+            if (ids[i] != std::numeric_limits<ClassID>::max())
+                junctions[i] = intersection_bearings.GetBearingRange(i).size() >= 3;
+        }
+        storage::serialization::write(writer, name + "/navigation_junctions", junctions);
+    };
+    if (intersection_bearings.packed_classes_.empty())
+        write_junctions(intersection_bearings.node_to_class_id_);
+    else
+        write_junctions(intersection_bearings.packed_classes_);
+#endif
     if (!intersection_bearings.packed_classes_.empty())
     {
         storage::serialization::write(

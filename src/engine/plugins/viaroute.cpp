@@ -127,7 +127,8 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
             std::vector<util::Coordinate> adjusted_coordinates;
             if (smart)
             {
-                auto best = duration(route);
+                const auto initial = duration(route);
+                auto best = initial.Total;
                 const auto threshold = best - EdgeDuration{1200};
                 const auto nearby = [&](util::Coordinate input)
                 {
@@ -153,7 +154,7 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
                         return false;
                     if (coordinates.size() > 2)
                     {
-                        const auto trial_duration = duration(trial);
+                        const auto trial_duration = duration(trial).Total;
                         if (trial_duration > threshold || trial_duration >= best)
                             return false;
                         best = trial_duration;
@@ -182,8 +183,13 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
                                 destinations(targets.size());
                             std::iota(sources.begin(), sources.end(), 0);
                             std::iota(destinations.begin(), destinations.end(), num_starts);
-                            auto [durations, distances] = algorithms.ManyToManySearch(
-                                SnapPhantomNodes(alternatives), sources, destinations, false);
+                            auto [durations, distances] =
+                                routing_algorithms::manyToManySearch(route_facade,
+                                                                     SnapPhantomNodes(alternatives),
+                                                                     sources,
+                                                                     destinations,
+                                                                     false,
+                                                                     threshold);
                             area::useGeodesicInTable(facade,
                                                      matrix.coordinates,
                                                      sources,
@@ -224,14 +230,41 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
                     }
                     else
                     {
+                        // A non-tiny start prevents the last point from changing the
+                        // component selection at any earlier waypoint.
+                        const bool independent =
+                            coordinates.size() > 2 && route.area_legs.empty() &&
+                            !route_parameters.continue_straight.value_or(
+                                facade.GetContinueStraightDefault()) &&
+                            std::ranges::none_of(phantom_node_pairs.front().first,
+                                                 [](const auto &node)
+                                                 { return node.component.is_tiny; });
                         for (const auto target : targets)
                         {
                             if (target == coordinates.back())
                                 continue;
                             phantom_node_pairs.back() = GetPhantomNode(
                                 facade, route_parameters, coordinates.size() - 1, target);
-                            if (!phantom_node_pairs.back().first.empty() &&
-                                use_trial(phantom_node_pairs))
+                            const auto &last = phantom_node_pairs.back();
+                            if (last.first.empty())
+                                continue;
+                            if (independent)
+                            {
+                                // Only promising endpoints need a full route reconstruction.
+                                const auto &previous = phantom_node_pairs[coordinates.size() - 2];
+                                std::vector<PhantomNodeCandidates> tail;
+                                tail.reserve(2);
+                                tail.push_back(previous.second.empty() ? previous.first
+                                                                       : previous.second);
+                                tail.push_back(last.second.empty() ? last.first : last.second);
+                                const auto leg = run_search(tail);
+                                if (!leg.is_valid())
+                                    continue;
+                                const auto score = initial.Prefix + duration(leg).Total;
+                                if (score > threshold || score >= best)
+                                    continue;
+                            }
+                            if (use_trial(phantom_node_pairs))
                             {
                                 if (adjusted_coordinates.empty())
                                     adjusted_coordinates = coordinates;
@@ -253,11 +286,13 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
             {
                 return api::prepareCompactRoute(
                     ch_facade,
-                    ch->PackedShortestPathSearch(snapped, route_parameters.continue_straight),
+                    coordinates.size() > 2
+                        ? ch->packedViaPathSearch(snapped, route_parameters.continue_straight)
+                        : ch->PackedShortestPathSearch(snapped, route_parameters.continue_straight),
                     snapped);
             };
             const auto duration = [&](const api::CompactRoute &route)
-            { return api::compactRouteDuration(ch_facade, route); };
+            { return api::compactRouteDurations(ch_facade, route); };
             if (respond(run_search, duration, ch_facade))
                 return Status::Ok;
         }

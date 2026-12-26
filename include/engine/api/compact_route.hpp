@@ -29,8 +29,14 @@ CompactRoute prepareCompactRoute(const datafacade::BaseDataFacade &facade,
                                  PackedRouteResult packed,
                                  std::vector<PhantomNodeCandidates> &candidates);
 
-EdgeDuration compactRouteDuration(const DataFacade<routing_algorithms::ch::Algorithm> &facade,
-                                  const CompactRoute &route);
+struct CompactDurations
+{
+    EdgeDuration Total{0};
+    EdgeDuration Prefix{0};
+};
+
+CompactDurations compactRouteDurations(const DataFacade<routing_algorithms::ch::Algorithm> &facade,
+                                       const CompactRoute &route);
 
 void makeCompactRoute(const DataFacade<routing_algorithms::ch::Algorithm> &facade,
                       const RouteParameters &parameters,
