@@ -97,11 +97,11 @@ inline std::vector<NodeID> FindRoute(const std::size_t &number_of_locations,
     for (std::size_t added_nodes = 2; added_nodes < number_of_locations; ++added_nodes)
     {
         auto farthest_distance = EdgeDuration{std::numeric_limits<EdgeDuration::value_type>::min()};
-        auto next_node = -1;
+        auto next_node = SPECIAL_NODEID;
         NodeIDIter next_insert_point;
 
         // find unvisited node that is the farthest away from all other visited locs
-        for (std::size_t id = 0; id < number_of_locations; ++id)
+        for (NodeID id = 0; id < number_of_locations; ++id)
         {
             // find the shortest distance from i to all visited nodes
             if (!visited[id])
@@ -123,7 +123,7 @@ inline std::vector<NodeID> FindRoute(const std::size_t &number_of_locations,
             }
         }
 
-        BOOST_ASSERT_MSG(next_node >= 0, "next node to visit is invalid");
+        BOOST_ASSERT_MSG(next_node != SPECIAL_NODEID, "next node to visit is invalid");
 
         // mark as visited and insert node
         visited[next_node] = true;
@@ -138,58 +138,55 @@ inline std::vector<NodeID> TwoOptTrip(std::vector<NodeID> route,
     if (route.size() < 4)
         return route;
 
+    struct EdgeCosts
+    {
+        EdgeDuration Forward;
+        EdgeDuration Reverse;
+    };
+    const auto route_size = route.size();
+    std::vector<EdgeCosts> costs(route_size);
+
     bool improved = true;
     while (improved)
     {
         improved = false;
-        const auto route_size = route.size();
-        std::vector<EdgeDuration> forward(route_size);
-        std::vector<std::int64_t> prefix_delta(route_size + 1, 0);
-        std::vector<std::size_t> prefix_invalid_reverse(route_size + 1, 0);
 
-        // Precompute edge costs and prefix sums for directed 2-opt delta in O(1) per candidate.
         for (std::size_t edge = 0; edge < route_size; ++edge)
         {
             const auto from = route[edge];
-            const auto to = route[(edge + 1) % route_size];
+            const auto to = route[edge + 1 == route_size ? 0 : edge + 1];
             const auto edge_forward = dist_table(from, to);
             if (edge_forward == INVALID_EDGE_DURATION)
             {
                 return route;
             }
 
-            const auto edge_reverse = dist_table(to, from);
-
-            forward[edge] = edge_forward;
-            prefix_delta[edge + 1] = prefix_delta[edge];
-            prefix_invalid_reverse[edge + 1] = prefix_invalid_reverse[edge];
-
-            if (edge_reverse == INVALID_EDGE_DURATION)
-            {
-                ++prefix_invalid_reverse[edge + 1];
-            }
-            else
-            {
-                prefix_delta[edge + 1] +=
-                    static_cast<std::int64_t>(static_cast<EdgeDuration::value_type>(edge_reverse)) -
-                    static_cast<std::int64_t>(static_cast<EdgeDuration::value_type>(edge_forward));
-            }
+            costs[edge] = {edge_forward, dist_table(to, from)};
         }
 
         for (std::size_t i = 0; i + 2 < route_size && !improved; ++i)
         {
             const auto a = route[i];
-            const auto b = route[(i + 1) % route_size];
+            const auto b = route[i + 1];
+            const auto ab = costs[i].Forward;
+            std::int64_t interior_delta = 0;
 
             for (std::size_t k = i + 2; k < route_size; ++k)
             {
                 if (i == 0 && k + 1 == route_size)
                     continue;
 
+                // Extending [i + 1, k] reverses one more edge. If it cannot be
+                // reversed, neither can any longer segment starting here.
+                const auto &edge = costs[k - 1];
+                if (edge.Reverse == INVALID_EDGE_DURATION)
+                    break;
+                interior_delta +=
+                    from_alias<std::int64_t>(edge.Reverse) - from_alias<std::int64_t>(edge.Forward);
+
                 const auto c = route[k];
-                const auto d = route[(k + 1) % route_size];
-                const auto ab = forward[i];
-                const auto cd = forward[k];
+                const auto d = route[k + 1 == route_size ? 0 : k + 1];
+                const auto cd = costs[k].Forward;
                 const auto ac = dist_table(a, c);
                 const auto bd = dist_table(b, d);
 
@@ -198,20 +195,9 @@ inline std::vector<NodeID> TwoOptTrip(std::vector<NodeID> route,
                     continue;
                 }
 
-                // Reversing the segment [i+1, k] turns each interior edge (u->v) into (v->u).
-                const auto invalid_reverse_edges =
-                    prefix_invalid_reverse[k] - prefix_invalid_reverse[i + 1];
-                if (invalid_reverse_edges > 0)
-                {
-                    continue;
-                }
-
-                const auto interior_delta = prefix_delta[k] - prefix_delta[i + 1];
                 const auto boundary_delta =
-                    static_cast<std::int64_t>(static_cast<EdgeDuration::value_type>(ac)) +
-                    static_cast<std::int64_t>(static_cast<EdgeDuration::value_type>(bd)) -
-                    static_cast<std::int64_t>(static_cast<EdgeDuration::value_type>(ab)) -
-                    static_cast<std::int64_t>(static_cast<EdgeDuration::value_type>(cd));
+                    from_alias<std::int64_t>(ac) + from_alias<std::int64_t>(bd) -
+                    from_alias<std::int64_t>(ab) - from_alias<std::int64_t>(cd);
 
                 if (boundary_delta + interior_delta < 0)
                 {
@@ -258,8 +244,8 @@ FarthestInsertionTrip(const std::size_t number_of_locations,
     // distance table is a nxn matrix with the distance(u,v) in column u and row v
     // but the distance table is stored in an 1D array of distances
     // to get the actual (u,v), get the row by dividing and the column by computing modulo n
-    NodeID max_from = index_of_farthest_distance / number_of_locations;
-    NodeID max_to = index_of_farthest_distance % number_of_locations;
+    const auto max_from = static_cast<NodeID>(index_of_farthest_distance / number_of_locations);
+    const auto max_to = static_cast<NodeID>(index_of_farthest_distance % number_of_locations);
 
     BOOST_ASSERT_MSG(static_cast<std::size_t>(max_from) < number_of_locations, "start node");
     BOOST_ASSERT_MSG(static_cast<std::size_t>(max_to) < number_of_locations, "start node");

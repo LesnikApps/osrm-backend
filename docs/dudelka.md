@@ -283,6 +283,32 @@ responses. Guidance lane shards and maneuver overrides can be omitted with
 `--disable-feature-dataset=GUIDANCE_DETAILS`. Retain intersection bearings
 and turn instructions for native stress counting.
 
+### Trip and Table working memory
+
+The exact Trip solver pairs each subset of stops with its complement in one
+row. The two subsets have no possible last stop in common. Each cost is
+written once, and reconstruction still selects the lowest numbered predecessor
+on ties. Larger trips reuse a single buffer of forward and reverse edge costs
+across 2-opt passes. CH searches retain temporary weights only for the current
+source. Duration and requested distance results still cover the whole matrix.
+
+These are calculated buffer sizes on 64-bit builds, excluding allocator
+overhead, output arrays and the search heap. The baseline is `995175bdf`.
+
+| Buffer | Before | After |
+| --- | ---: | ---: |
+| 15-stop fixed-endpoint Trip costs | 448 KiB | 208 KiB |
+| 15-stop round trip costs without fixed destination | 960 KiB | 448 KiB |
+| 100-stop 2-opt scratch space | 2,016 bytes per pass | 800 bytes reused |
+| 80 × 80 CH search weights | 25,600 bytes | 320 bytes |
+
+A standalone Windows MSVC `/O2` comparison used 12 synthetic Manhattan
+distance matrices per size and nine rounds alternating solver order. Median
+time per 15-stop solve fell from 808 to 383 µs with fixed endpoints and
+from 1,751 to 859 µs for round trips. These measurements exclude snapping,
+CH searches and HTTP processing. Use the regional benchmark below to check
+end-to-end performance on Linux. No graph rebuild is needed for these changes.
+
 ## Spatial layout and rollout
 
 Production extraction visits the lower-numbered endpoint of each compressed

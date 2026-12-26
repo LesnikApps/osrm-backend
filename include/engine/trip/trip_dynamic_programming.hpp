@@ -6,9 +6,13 @@
 
 #include <boost/assert.hpp>
 
+#include <algorithm>
 #include <bit>
 #include <cstddef>
 #include <limits>
+#include <memory>
+#include <numeric>
+#include <utility>
 #include <vector>
 
 namespace osrm::engine::trip
@@ -21,123 +25,78 @@ DynamicProgrammingTrip(const std::size_t number_of_locations,
 {
     BOOST_ASSERT_MSG(number_of_locations * number_of_locations == dist_table.size(),
                      "number_of_locations and dist_table size do not match");
-    if (number_of_locations == 0)
-        return {};
-
-    // Guard against shift overflow when building masks
-    BOOST_ASSERT_MSG(number_of_locations < std::numeric_limits<std::size_t>::digits,
-                     "number_of_locations too large for DP solver");
-
-    // Node zero is always visited. A fixed destination is reached only by
-    // the final transition, so neither endpoint needs a bit in the DP table.
-    const bool fixed = fixed_endpoints && number_of_locations > 1;
-    const auto n = fixed ? number_of_locations - 1 : number_of_locations;
-    const std::size_t one = std::size_t{1};
-    const std::size_t mask_count = one << n;
-
-    const EdgeDuration INF = INVALID_EDGE_DURATION;
-    std::vector<EdgeDuration> dp((mask_count / 2) * n, INF);
-
-    auto idx = [n](std::size_t mask, std::size_t i) { return (mask >> 1) * n + i; };
-
-    // start at node 0
-    dp[idx(one, 0u)] = EdgeDuration{0};
-
-    for (std::size_t mask = 1; mask < mask_count; mask += 2)
+    if (number_of_locations <= 2)
     {
-        for (auto visited = mask; visited != 0; visited &= visited - 1)
+        std::vector<NodeID> route(number_of_locations);
+        std::iota(route.begin(), route.end(), NodeID{0});
+        return route;
+    }
+
+    // Bit i represents node i + 1. Neither the start nor a fixed destination needs a bit.
+    const auto stops = number_of_locations - (fixed_endpoints ? 2 : 1);
+    BOOST_ASSERT(stops < std::numeric_limits<std::size_t>::digits);
+    const auto mask_count = std::size_t{1} << stops;
+    const auto full_mask = mask_count - 1;
+
+    // A path can only end at a visited stop. Complementary masks therefore use
+    // disjoint columns of the same row. Each cell is written once before use.
+    auto dp = std::make_unique_for_overwrite<EdgeDuration[]>((mask_count / 2) * stops);
+    const auto row = [&](std::size_t mask)
+    { return dp.get() + std::min(mask, full_mask ^ mask) * stops; };
+
+    const auto bestPredecessor = [&](std::size_t mask, NodeID to)
+    {
+        const auto *costs = row(mask);
+        auto best = INVALID_EDGE_DURATION;
+        auto predecessor = SPECIAL_NODEID;
+        // Ascending node order preserves the original tie break during reconstruction.
+        for (auto bits = mask; bits != 0; bits &= bits - 1)
         {
-            const auto i = std::countr_zero(visited);
-
-            const auto current = dp[idx(mask, i)];
-            if (current == INF)
+            const auto i = std::countr_zero(bits);
+            const auto from = static_cast<NodeID>(i + 1);
+            const auto edge = dist_table(from, to);
+            if (costs[i] == INVALID_EDGE_DURATION || edge == INVALID_EDGE_DURATION)
                 continue;
-
-            for (auto remaining = (mask_count - 1) ^ mask; remaining != 0;
-                 remaining &= remaining - 1)
+            const auto candidate = costs[i] + edge;
+            if (candidate < best)
             {
-                const auto j = std::countr_zero(remaining);
-
-                const auto edge = dist_table(static_cast<NodeID>(i), static_cast<NodeID>(j));
-                if (edge == INVALID_EDGE_DURATION)
-                    continue;
-
-                const auto next_mask = mask | (one << j);
-                const auto cand = current + edge;
-                auto &dst = dp[idx(next_mask, j)];
-                if (cand < dst)
-                {
-                    dst = cand;
-                }
+                best = candidate;
+                predecessor = from;
             }
         }
-    }
+        return std::pair{best, predecessor};
+    };
 
-    const std::size_t full_mask = mask_count - 1;
-
-    const auto destination = fixed ? static_cast<NodeID>(n) : NodeID{0};
-    EdgeDuration best_cost = INF;
-    int best_end = -1;
-    for (std::size_t i = 0; i < n; ++i)
+    for (std::size_t mask = 0; mask < full_mask; ++mask)
     {
-        const auto val = dp[idx(full_mask, i)];
-        if (val == INF)
-            continue;
-        const auto back = dist_table(static_cast<NodeID>(i), destination);
-        if (back == INVALID_EDGE_DURATION)
-            continue;
-        const auto total = val + back;
-        if (total < best_cost)
+        for (auto bits = full_mask ^ mask; bits != 0; bits &= bits - 1)
         {
-            best_cost = total;
-            best_end = static_cast<int>(i);
+            const auto i = std::countr_zero(bits);
+            const auto to = static_cast<NodeID>(i + 1);
+            auto *costs = row(mask | (std::size_t{1} << i));
+            costs[i] = mask == 0 ? dist_table(0, to) : bestPredecessor(mask, to).first;
         }
     }
 
-    // If no valid tour was found, return a default order
-    if (best_end < 0)
-    {
-        std::vector<NodeID> fallback(number_of_locations);
-        for (std::size_t i = 0; i < number_of_locations; ++i)
-            fallback[i] = static_cast<NodeID>(i);
-        return fallback;
-    }
-
-    // Reconstruct path
     std::vector<NodeID> route(number_of_locations);
-    if (fixed)
-        route.back() = destination;
-    std::size_t mask = full_mask;
-    int curr = best_end;
-    route[n - 1] = static_cast<NodeID>(curr);
-
-    for (std::size_t pos = n - 1; pos > 0; --pos)
+    route.front() = 0;
+    auto next = fixed_endpoints ? static_cast<NodeID>(number_of_locations - 1) : NodeID{0};
+    if (fixed_endpoints)
+        route.back() = next;
+    auto mask = full_mask;
+    for (auto pos = stops; pos > 0; --pos)
     {
-        const std::size_t prev_mask = mask ^ (one << curr);
-        int found_prev = -1;
-        for (std::size_t p = 0; p < n; ++p)
+        const auto from = bestPredecessor(mask, next).second;
+        if (from == SPECIAL_NODEID)
         {
-            if ((prev_mask & (one << p)) == 0u)
-                continue;
-            const auto prev_val = dp[idx(prev_mask, p)];
-            if (prev_val == INF)
-                continue;
-            const auto edge = dist_table(static_cast<NodeID>(p), static_cast<NodeID>(curr));
-            if (edge == INVALID_EDGE_DURATION)
-                continue;
-            if (prev_val + edge == dp[idx(mask, curr)])
-            {
-                found_prev = static_cast<int>(p);
-                break;
-            }
+            // No valid tour. Keep the input order.
+            std::iota(route.begin(), route.end(), NodeID{0});
+            return route;
         }
-
-        BOOST_ASSERT_MSG(found_prev >= 0, "Failed to reconstruct DP path");
-        route[pos - 1] = static_cast<NodeID>(found_prev);
-        curr = found_prev;
-        mask = prev_mask;
+        route[pos] = from;
+        mask ^= std::size_t{1} << (from - 1);
+        next = from;
     }
-
     return route;
 }
 

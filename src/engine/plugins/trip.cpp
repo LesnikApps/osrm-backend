@@ -264,7 +264,6 @@ Status TripPlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithms,
     }
 
     std::vector<NodeID> duration_trip;
-    duration_trip.reserve(number_of_locations);
     // get an optimized order in which the destinations should be visited
     if (number_of_locations <= DP_MAX_FEASIBLE)
     {

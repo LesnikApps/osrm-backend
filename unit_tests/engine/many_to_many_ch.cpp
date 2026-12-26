@@ -132,6 +132,34 @@ BOOST_AUTO_TEST_CASE(loop_retains_independent_minima_and_first_duration_tie)
     }
 }
 
+BOOST_AUTO_TEST_CASE(each_source_gets_fresh_weights_for_every_target)
+{
+    auto data = std::make_shared<TableData>(
+        std::vector<Graph::NodeArrayEntry>{{0}, {2}, {2}, {2}},
+        std::vector<Edge>{edgeTo(1, 10, 20, 100), edgeTo(2, 15, 30, 200)});
+    const Facade facade(std::move(data), "duration", 0);
+    const std::vector<engine::PhantomNodeCandidates> candidates{{phantom(0, 5, 8, 15)},
+                                                                {phantom(0, 0, 0, 0)},
+                                                                {phantom(1, 0, 0, 0)},
+                                                                {phantom(2, 0, 0, 0)}};
+    const std::vector<EdgeDuration> expected_times{{22}, {12}, {30}, {20}};
+    const std::vector<EdgeDistance> expected_distances{{185}, {85}, {200}, {100}};
+    for (const bool calculate_distance : {false, true})
+    {
+        const auto [durations, distances] = engine::routing_algorithms::manyToManySearch(
+            facade, candidates, {0, 1}, {3, 2}, calculate_distance);
+        BOOST_CHECK_EQUAL_COLLECTIONS(
+            durations.begin(), durations.end(), expected_times.begin(), expected_times.end());
+        if (calculate_distance)
+            BOOST_CHECK_EQUAL_COLLECTIONS(distances.begin(),
+                                          distances.end(),
+                                          expected_distances.begin(),
+                                          expected_distances.end());
+        else
+            BOOST_CHECK(distances.empty());
+    }
+}
+
 BOOST_AUTO_TEST_CASE(relaxation_uses_duration_for_equal_weight_and_retains_exact_ties)
 {
     auto data = std::make_shared<TableData>(std::vector<Graph::NodeArrayEntry>{{0}, {4}, {4}},

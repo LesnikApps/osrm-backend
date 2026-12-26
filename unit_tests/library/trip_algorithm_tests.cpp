@@ -60,7 +60,7 @@ BOOST_AUTO_TEST_CASE(dp_equals_bruteforce_small)
 BOOST_AUTO_TEST_CASE(fixed_endpoints_match_constrained_cycle)
 {
     // Match the previous forced-cycle encoding, including ties and the two-stop case.
-    for (std::size_t n = 2; n <= 15; ++n)
+    for (NodeID n = 2; n <= 15; ++n)
     {
         for (const unsigned modulus : {1u, 7u})
         {
@@ -76,7 +76,7 @@ BOOST_AUTO_TEST_CASE(fixed_endpoints_match_constrained_cycle)
             BOOST_CHECK_EQUAL(actual.front(), 0u);
             BOOST_CHECK_EQUAL(actual.back(), n - 1);
 
-            for (std::size_t i = 0; i < n; ++i)
+            for (NodeID i = 0; i < n; ++i)
             {
                 matrix.SetValue(i, 0, INVALID_EDGE_DURATION);
                 matrix.SetValue(n - 1, i, INVALID_EDGE_DURATION);
@@ -88,6 +88,37 @@ BOOST_AUTO_TEST_CASE(fixed_endpoints_match_constrained_cycle)
                 actual.begin(), actual.end(), expected.begin(), expected.end());
         }
     }
+}
+
+BOOST_AUTO_TEST_CASE(dp_ties_prefer_lowest_predecessor)
+{
+    const DistTableWrapper<EdgeDuration> matrix(std::vector<EdgeDuration>(36, EdgeDuration{0}), 6);
+    const std::vector<NodeID> cycle{0, 5, 4, 3, 2, 1};
+    const std::vector<NodeID> fixed{0, 4, 3, 2, 1, 5};
+    const auto actual_cycle = DynamicProgrammingTrip(6, matrix);
+    const auto actual_fixed = DynamicProgrammingTrip(6, matrix, true);
+    BOOST_CHECK_EQUAL_COLLECTIONS(
+        actual_cycle.begin(), actual_cycle.end(), cycle.begin(), cycle.end());
+    BOOST_CHECK_EQUAL_COLLECTIONS(
+        actual_fixed.begin(), actual_fixed.end(), fixed.begin(), fixed.end());
+}
+
+BOOST_AUTO_TEST_CASE(dp_sparse_directed_paths_and_fallback)
+{
+    DistTableWrapper<EdgeDuration> matrix(std::vector<EdgeDuration>(36, INVALID_EDGE_DURATION), 6);
+    const std::vector<NodeID> path{0, 3, 1, 4, 2, 5};
+    for (std::size_t i = 1; i < path.size(); ++i)
+        matrix.SetValue(path[i - 1], path[i], EdgeDuration{1});
+
+    const auto fixed = DynamicProgrammingTrip(6, matrix, true);
+    BOOST_CHECK_EQUAL_COLLECTIONS(fixed.begin(), fixed.end(), path.begin(), path.end());
+    const std::vector<NodeID> input{0, 1, 2, 3, 4, 5};
+    const auto fallback = DynamicProgrammingTrip(6, matrix);
+    BOOST_CHECK_EQUAL_COLLECTIONS(fallback.begin(), fallback.end(), input.begin(), input.end());
+
+    matrix.SetValue(5, 0, EdgeDuration{1});
+    const auto cycle = DynamicProgrammingTrip(6, matrix);
+    BOOST_CHECK_EQUAL_COLLECTIONS(cycle.begin(), cycle.end(), path.begin(), path.end());
 }
 
 BOOST_AUTO_TEST_CASE(dp_single_node)
@@ -153,6 +184,28 @@ BOOST_AUTO_TEST_CASE(two_opt_improves_suboptimal_route)
     BOOST_CHECK_EQUAL(route_cost(dist, route), EdgeDuration{40});
     BOOST_CHECK_EQUAL(route_cost(dist, optimized), EdgeDuration{22});
     BOOST_CHECK(route_cost(dist, optimized) < route_cost(dist, route));
+}
+
+BOOST_AUTO_TEST_CASE(two_opt_accounts_for_interior_edges_across_unavailable_boundaries)
+{
+    DistTableWrapper<EdgeDuration> matrix(std::vector<EdgeDuration>(25, INVALID_EDGE_DURATION), 5);
+    const std::vector<NodeID> route{0, 1, 2, 3, 4};
+    for (NodeID i = 0; i < 5; ++i)
+        matrix.SetValue(i, (i + 1) % 5, EdgeDuration{10});
+
+    // 0 -> 2 is unavailable. Extending the reversal to 0 -> 3 still needs 2 -> 1.
+    matrix.SetValue(0, 3, EdgeDuration{5});
+    matrix.SetValue(3, 2, EdgeDuration{10});
+    matrix.SetValue(1, 4, EdgeDuration{5});
+    for (const auto cost : {INVALID_EDGE_DURATION, EdgeDuration{30}, EdgeDuration{1}})
+    {
+        matrix.SetValue(2, 1, cost);
+        const auto actual = osrm::engine::trip::TwoOptTrip(route, matrix);
+        const std::vector<NodeID> reversed{0, 3, 2, 1, 4};
+        const auto &expected = cost == EdgeDuration{1} ? reversed : route;
+        BOOST_CHECK_EQUAL_COLLECTIONS(
+            actual.begin(), actual.end(), expected.begin(), expected.end());
+    }
 }
 
 BOOST_AUTO_TEST_CASE(two_opt_does_not_worsen_asymmetric_route)

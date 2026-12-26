@@ -206,7 +206,7 @@ void forwardRoutingStep(
     TableHeap &query_heap,
     const std::vector<TableBucket<CALCULATE_DISTANCE>> &search_space_with_buckets,
     const BucketIndex &index,
-    std::vector<EdgeWeight> &weights_table,
+    std::vector<EdgeWeight> &row_weights,
     std::vector<EdgeDuration> &durations_table,
     std::vector<EdgeDistance> &distances_table)
 {
@@ -216,7 +216,7 @@ void forwardRoutingStep(
     const auto update = [&](const auto &bucket)
     {
         const auto entry = row_offset + bucket.column_index;
-        auto &current_weight = weights_table[entry];
+        auto &current_weight = row_weights[bucket.column_index];
         auto &current_duration = durations_table[entry];
         auto new_weight = heap_node.weight + bucket.weight;
         const auto new_duration = heap_node.data.duration + bucket.duration;
@@ -295,7 +295,6 @@ searchTable(const CHGraphFacade &facade,
     const auto number_of_targets = target_indices.size();
     const auto number_of_entries = source_indices.size() * number_of_targets;
 
-    std::vector<EdgeWeight> weights_table(number_of_entries, INVALID_EDGE_WEIGHT);
     std::vector<EdgeDuration> durations_table(number_of_entries, MAXIMAL_EDGE_DURATION);
     std::vector<EdgeDistance> distances_table(CALCULATE_DISTANCE ? number_of_entries : 0,
                                               MAXIMAL_EDGE_DISTANCE);
@@ -346,8 +345,11 @@ searchTable(const CHGraphFacade &facade,
 
     const BucketIndex index(search_space_with_buckets);
 
+    // Only the active source needs weights to compare paths to each target.
+    std::vector<EdgeWeight> row_weights;
     for (std::size_t row_index = 0; row_index < source_indices.size(); ++row_index)
     {
+        row_weights.assign(number_of_targets, INVALID_EDGE_WEIGHT);
         query_heap.Clear();
         if constexpr (CALCULATE_DISTANCE)
             query_heap.distances.clear();
@@ -361,7 +363,7 @@ searchTable(const CHGraphFacade &facade,
                                                    query_heap,
                                                    search_space_with_buckets,
                                                    index,
-                                                   weights_table,
+                                                   row_weights,
                                                    durations_table,
                                                    distances_table);
         }
