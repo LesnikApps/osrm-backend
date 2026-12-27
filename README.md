@@ -16,7 +16,7 @@ Rather than maintaining a general-purpose navigation platform, this fork focuses
 | Smart snapping | Evaluates nearby candidate endpoints to avoid unnecessary walking detours. |
 | Navigation stress | Counts distinct junction locations with at least three intersection bearings, without generating guidance steps. |
 | Order-only Trip | Returns the optimized order of stops without reconstructing the final route. |
-| Storage | 16-byte duration-only CH edges, cache-line-packed edge-based nodes where eligible, deduplicated routing annotations, and no production street-name archive. |
+| Storage | 16-byte duration-only CH edges, 16-byte R-tree road segments, cache-line-packed edge-based nodes where eligible, and deduplicated routing annotations. |
 | Distribution | Separate Docker images for offline graph preparation and the minimal HTTP router. |
 
 Pedestrian area meshing is also available as an opt-in experimental feature, allowing routes through open squares and plazas rather than only along mapped paths. See [area routing](docs/areas.md).
@@ -127,13 +127,20 @@ docker run --rm -v "$PWD/data:/data" dudelka-osrm:tools \
 
 The bundled `foot.lua` is for standalone use and smoke tests. **Production must use Dudelka's application-specific walking profile** with the corresponding `profiles/lib` helpers. The production contractor requires `weight_name=duration`, `weight_precision=1`, and equal stored weights and durations.
 
-### 3. Start the router
+### 3. Package and serve the walking graph
+
+Use Python 3.11 or newer to stage a **new** query directory. Keep the original graph for preprocessing and rollback. **This is a breaking dataset change.** The extractor writes [16-byte R-tree segments](docs/dudelka.md#query-bundles) directly. Rebuild existing graphs and update the router and any RQL consumers together. The filename is unchanged.
 
 ```sh
+python3 scripts/dudelka_package.py data/map.osrm build/query
+(cd build/query && sha256sum -c SHA256SUMS)
 docker run --rm -p 127.0.0.1:5000:5000 \
-  -v "$PWD/data:/data:ro" dudelka-osrm:runtime \
-  osrm-routed --algorithm ch --mmap --threads 1 --ip 0.0.0.0 /data/map.osrm
+  -v "$PWD/build/query:/data:ro" dudelka-osrm:runtime \
+  osrm-routed --algorithm ch --mmap --disable-feature-dataset=GUIDANCE_DETAILS \
+  --threads 1 --ip 0.0.0.0 /data/map.osrm
 ```
+
+For full guidance, package with `--guidance` and omit `--disable-feature-dataset=GUIDANCE_DETAILS`.
 
 Query the local API using the examples above, with coordinates within your extract. Keep graph artifacts out of Git. Rebuild regional graphs when changing the profile or incompatible dataset layouts, keep tools and runtime revisions matched, stop the router before replacing mmap-backed files, and pin the image digest for deployment.
 

@@ -66,8 +66,8 @@ osrm-extract <input.osm/.osm.bz2/.osm.pbf> [options]
 
 ## osrm-partition
 
-Partitions the road network graph into a hierarchy of cells used by the
-Multi-Level Dijkstra (MLD) algorithm.
+Reorders nodes for CH cache locality. The offline customizer also uses the
+hierarchy of cells built during partitioning.
 
 ```
 osrm-partition <input.osrm> [options]
@@ -143,7 +143,7 @@ osrm-routed <base.osrm> [options]
 
 | Flag | Short | Default | Description |
 |------|-------|---------|-------------|
-| `--algorithm <name>` | `-a` | `CH` | Routing algorithm: `CH` (Contraction Hierarchy) or `MLD` (Multi-Level Dijkstra). |
+| `--algorithm <name>` | `-a` | `CH` | Only `CH` (Contraction Hierarchies) is supported. |
 | `--shared-memory` | `-s` | off | Load data from a shared memory region managed by `osrm-datastore`. |
 | `--mmap` | `-m` | off | Memory-map the data files instead of loading them into RAM. |
 | `--dataset-name <name>` | | | Shared memory dataset name to connect to (used with `--shared-memory`). |
@@ -156,10 +156,7 @@ osrm-routed <base.osrm> [options]
 | `--max-viaroute-size <n>` | `500` | Maximum number of waypoints in a route query. |
 | `--max-trip-size <n>` | `100` | Maximum number of locations in a trip query. |
 | `--max-table-size <n>` | `100` | Maximum number of locations in a table query. |
-| `--max-matching-size <n>` | `100` | Maximum number of locations in a map-matching query. |
 | `--max-nearest-size <n>` | `100` | Maximum number of results in a nearest query. |
-| `--max-alternatives <n>` | `3` | Maximum number of alternative routes (MLD only). |
-| `--max-matching-radius <m>` | `-1` (unlimited) | Maximum search radius in metres for map-matching. |
 | `--default-radius <m>` | `-1` (unlimited) | Default snap radius for all queries. |
 | `--max-header-size <bytes>` | `0` (auto) | Maximum HTTP header size in bytes. |
 

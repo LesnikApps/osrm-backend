@@ -86,7 +86,8 @@ class MockAreaFacade final : public MockBaseDataFacade
                         const size_t /*max_results*/,
                         const std::optional<double> /*max_distance*/,
                         const std::optional<engine::Bearing> /*bearing*/,
-                        const engine::Approach /*approach*/) const override
+                        const engine::Approach /*approach*/,
+                        engine::DistanceOffsets = engine::DistanceOffsets::Compute) const override
     {
         std::vector<engine::PhantomNodeWithDistance> found;
         NodeID id = 1;

@@ -51,12 +51,7 @@ namespace osrm::engine
  *
  * In addition, shared memory can be used for datasets loaded with osrm-datastore.
  *
- * You can chose between two algorithms:
- *  - Algorithm::CH
- *      Contraction Hierarchies, extremely fast queries but slow pre-processing. The default right
- * now.
- *  - Algorithm::MLD
- *      Multi Level Dijkstra, moderately fast in both pre-processing and query.
+ * Routing uses Contraction Hierarchies (CH).
  *
  * \see OSRM, StorageConfig
  */
@@ -66,8 +61,7 @@ struct EngineConfig final
 
     enum class Algorithm
     {
-        CH,
-        MLD
+        CH
     };
 
     storage::StorageConfig storage_config;

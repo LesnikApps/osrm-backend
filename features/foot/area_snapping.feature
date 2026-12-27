@@ -9,8 +9,8 @@ Feature: Foot - Snapping inside a pedestrian area
     # What is asserted is the geometry: the encoded line the route is actually drawn as.
     # It is unreadable, but it is the thing this feature is about -- that the route starts
     # where it was asked to, turns where it has to and nowhere else -- and unlike the node
-    # list it is a property of the route rather than of whichever phantom the search kept,
-    # so it holds for CH and MLD alike.  The distance beside it is there to be read.
+    # list it is independent of whichever phantom the search kept.
+    # The distance beside it is there to be read.
     #
     # These scenarios mirror the fixtures drawn by scripts/debug/area_snapping_report.py,
     # one per shape, covering a route that starts inside an area, one that ends inside

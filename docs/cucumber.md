@@ -16,12 +16,7 @@ $ npm test
 
 ## Single OSRM Configuration
 
-An OSRM configuration consists of a *routing algorithm* and a *data load method*. OSRM
-currently supports the routing algorithms:
-- `ch` (Contraction Hierarchy), and
-- `mld` (Multi-Level-Dijkstra)
-
-and the data load methods:
+Dudelka runs CH tests with three data load methods.
 
 - `directly` (load the files into memory),
 - `mmap` (use memory mapped files), and
@@ -30,7 +25,7 @@ and the data load methods:
 To test all scenarios with a single OSRM configuration, say:
 
 ``` bash
-$ npx cucumber-js -p home -p mld -p mmap --parallel 8 --fail-fast
+$ npx cucumber-js -p home -p ch -p mmap --parallel 8 --fail-fast
 ```
 Explanations follow:
 
@@ -51,7 +46,6 @@ profile followed by zero or more additional profiles.
 | home      | Base profile to use on a developer machine                     |
 | github    | Base profile to use on the github CI server                    |
 | ch        | Additional profile that selects the CH algorithm               |
-| mld       | Additional profile that selects the MLD algorithm              |
 | mmap      | Additional profile that selects the mmap data load method      |
 | directly  | Additional profile that selects the directly data load method  |
 | datastore | Additional profile that selects the datastore data load method |
@@ -139,8 +133,6 @@ We also support following special tags:
 | `@isolated`                         | will not run while any other scenario is running in parallel |
 | `@with_(datastore\|directly\|mmap)` | will be executed iff the load method matches                 |
 | `@no_(datastore\|directly\|mmap)`   | will be executed unless the load method matches              |
-| `@with_(ch\|mld)`                   | will be executed iff the algorithm matches                   |
-| `@no_(ch\|mld)`                     | will be executed unless the algorithm matches                |
 | `@with_(linux\|darwin\|win32)`      | will be executed iff the OS matches                          |
 | `@no_(linux\|darwin\|win32)`        | will be executed unless the OS matches                       |
 

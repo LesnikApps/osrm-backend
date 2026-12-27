@@ -10,9 +10,7 @@ namespace osrm::engine::routing_algorithms
 /*
  * RoutingAlgorithm concept
  * ------------------------
- * This concept documents and checks the compile-time interface expected
- * from the routing algorithm marker types used throughout the engine
- * (e.g., routing_algorithms::ch::Algorithm and routing_algorithms::mld::Algorithm).
+ * Only the CH marker satisfies this concept.
  *
  * Required compile-time/public interface (checked by this concept):
  *  - routing_algorithms::name<Algorithm>() -> const char*

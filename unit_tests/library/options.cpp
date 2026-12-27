@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -63,14 +64,14 @@ BOOST_AUTO_TEST_CASE(test_ch)
     OSRM osrm{config};
 }
 
-BOOST_AUTO_TEST_CASE(rejects_mld_even_with_mld_data)
+BOOST_FIXTURE_TEST_CASE(ignores_unused_offline_archives, DirectLoadFixture)
 {
-    using namespace osrm;
-    EngineConfig config;
-    config.use_shared_memory = false;
-    config.storage_config = storage::StorageConfig(OSRM_TEST_DATA_DIR "/mld/monaco.osrm");
-    config.algorithm = EngineConfig::Algorithm::MLD;
-    BOOST_CHECK_THROW(OSRM{config}, osrm::exception);
+    for (const auto *suffix : {".mldgr", ".partition", ".cells", ".cell_metrics"})
+    {
+        std::ofstream file(Base.string() + suffix);
+        BOOST_REQUIRE(file << "invalid archive");
+    }
+    BOOST_CHECK_NO_THROW(loadDataset());
 }
 
 BOOST_FIXTURE_TEST_CASE(rejects_malformed_node_connectivity_checksum, DirectLoadFixture)

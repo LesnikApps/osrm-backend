@@ -13,6 +13,7 @@
 
 #include "extractor/compressed_node_based_graph_edge.hpp"
 #include "extractor/files.hpp"
+#include "extractor/packed_rtree.hpp"
 
 #include "util/coordinate.hpp"
 #include "util/geojson_debug_logger.hpp"
@@ -66,6 +67,15 @@ int Partitioner::Run(const PartitionerConfig &config)
     storage::requireMutableDataset(config.base_path);
     if (!config.output_path.empty())
         storage::requireMutableDataset(config.output_path);
+    {
+        using Packed = extractor::PackedRTreeView;
+        boost::iostreams::mapped_file_source region;
+        const auto records =
+            util::mmapFile<Packed::Record>(config.GetPath(".osrm.fileIndex"), region);
+        if (region.size() % sizeof(Packed::Record))
+            throw util::exception("Invalid packed R-tree extent. Rebuild the graph.");
+        Packed({records.data(), records.size()}, Packed::LeafSize, Packed::Mask + 1, Packed::Mask);
+    }
     storage::invalidateQueryData(config.output_path.empty() ? config.base_path
                                                             : config.output_path);
     tbb::global_control gc(tbb::global_control::max_allowed_parallelism,
@@ -159,7 +169,7 @@ int Partitioner::Run(const PartitionerConfig &config)
                                        std::filesystem::copy_options::overwrite_existing);
         }
         boost::iostreams::mapped_file segment_region;
-        auto segments = util::mmapFile<extractor::EdgeBasedNodeSegment>(
+        auto segments = util::mmapFile<extractor::PackedRTreeView::Record>(
             config.GetOutputPath(".osrm.fileIndex"), segment_region);
         renumber(segments, permutation);
     }

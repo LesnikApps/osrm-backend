@@ -17,24 +17,17 @@ const constexpr double EARTH_RADIUS_WGS84 = 6378137.0;
 const constexpr double MAXEXTENT = EARTH_RADIUS_WGS84 * std::numbers::pi;
 // ^ math functions are not constexpr since they have side-effects (setting errno) :(
 const constexpr double EPSG3857_MAX_LATITUDE = 85.051128779806592378; // 90(4*atan(exp(pi))/pi-1)
-const constexpr double MAX_LONGITUDE = 180.0;
 } // namespace detail
 
 // Converts projected mercator degrees to PX
 const constexpr double DEGREE_TO_PX = detail::MAXEXTENT / 180.0;
-// This is the global default tile size for all Mapbox Vector Tiles
+// Pixel scale used for viewport calculations.
 const constexpr double TILE_SIZE = 256.0;
 
 inline FloatLatitude clamp(const FloatLatitude lat)
 {
     return std::max(std::min(lat, FloatLatitude{detail::EPSG3857_MAX_LATITUDE}),
                     FloatLatitude{-detail::EPSG3857_MAX_LATITUDE});
-}
-
-inline FloatLongitude clamp(const FloatLongitude lon)
-{
-    return std::max(std::min(lon, FloatLongitude{detail::MAX_LONGITUDE}),
-                    FloatLongitude{-detail::MAX_LONGITUDE});
 }
 
 inline FloatLatitude yToLat(const double y)
@@ -96,16 +89,6 @@ inline double latToYapprox(const FloatLatitude latitude)
                   -3.23083224835967391884404730e-28);
 }
 
-inline void pixelToDegree(const double shift, double &x, double &y)
-{
-    const double b = shift / 2.0;
-    x = (x - b) / shift * 360.0;
-    // FIXME needs to be simplified
-    const double g = (y - b) / -(shift * 0.5 * std::numbers::inv_pi) / detail::DEGREE_TO_RAD;
-    static_assert(detail::DEGREE_TO_RAD * 0.5 * std::numbers::inv_pi - 1 / 360. < 0.0001, "");
-    y = static_cast<double>(yToLat(g));
-}
-
 inline double degreeToPixel(FloatLongitude lon, unsigned zoom)
 {
     const double shift = (1u << zoom) * TILE_SIZE;
@@ -128,37 +111,6 @@ inline FloatCoordinate fromWGS84(const FloatCoordinate &wgs84_coordinate)
 inline FloatCoordinate toWGS84(const FloatCoordinate &mercator_coordinate)
 { return {mercator_coordinate.lon, yToLat(static_cast<double>(mercator_coordinate.lat))}; }
 
-// Converts a WMS tile coordinate (z,x,y) into a wgs bounding box
-inline void xyzToWGS84(const int x,
-                       const int y,
-                       const int z,
-                       double &minx,
-                       double &miny,
-                       double &maxx,
-                       double &maxy,
-                       int mercator_buffer = 0)
-{
-    minx = x * TILE_SIZE - mercator_buffer;
-    miny = (y + 1.0) * TILE_SIZE + mercator_buffer;
-    maxx = (x + 1.0) * TILE_SIZE + mercator_buffer;
-    maxy = y * TILE_SIZE - mercator_buffer;
-    // 2^z * TILE_SIZE
-    const double shift = (1u << static_cast<unsigned>(z)) * TILE_SIZE;
-    pixelToDegree(shift, minx, miny);
-    pixelToDegree(shift, maxx, maxy);
-}
-
-// Converts a WMS tile coordinate (z,x,y) into a mercator bounding box
-inline void xyzToMercator(
-    const int x, const int y, const int z, double &minx, double &miny, double &maxx, double &maxy)
-{
-    xyzToWGS84(x, y, z, minx, miny, maxx, maxy);
-
-    minx = static_cast<double>(clamp(util::FloatLongitude{minx})) * DEGREE_TO_PX;
-    miny = latToY(util::FloatLatitude{miny}) * DEGREE_TO_PX;
-    maxx = static_cast<double>(clamp(util::FloatLongitude{maxx})) * DEGREE_TO_PX;
-    maxy = latToY(util::FloatLatitude{maxy}) * DEGREE_TO_PX;
-}
 } // namespace osrm::util::web_mercator
 
 #endif

@@ -92,8 +92,7 @@ inline LegGeometry assembleGeometry(const datafacade::BaseDataFacade &facade,
         // coordinate snapped inside an open area walks to the vertex it sets off from,
         // and there the first node is a place the line genuinely travels to however the
         // phantom's own segment happens to be named; dropping it deletes the first turn.
-        // The position alone is not enough either: map matching leans on segments of no
-        // length between distinct nodes to carry their annotations.
+        // Distinct nodes at the same coordinate can carry separate annotations.
         if (node_id != geometry.node_ids.back() || coordinate != geometry.locations.back() ||
             turn_instruction.type != osrm::guidance::TurnType::NoTurn)
         {

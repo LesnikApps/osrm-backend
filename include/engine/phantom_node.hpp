@@ -40,6 +40,11 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 namespace osrm::engine
 {
+enum class DistanceOffsets
+{
+    Compute,
+    Skip
+};
 
 struct PhantomNode
 {

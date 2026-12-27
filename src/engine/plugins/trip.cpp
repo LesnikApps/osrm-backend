@@ -206,7 +206,10 @@ Status TripPlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithms,
         return Status::Error;
 
     const auto &facade = algorithms.GetFacade();
-    auto phantom_node_pairs = GetPhantomNodes(facade, parameters);
+    auto phantom_node_pairs =
+        GetPhantomNodes(facade,
+                        parameters,
+                        parameters.order_only ? DistanceOffsets::Skip : DistanceOffsets::Compute);
     if (phantom_node_pairs.size() != number_of_locations)
     {
         return Error("NoSegment",

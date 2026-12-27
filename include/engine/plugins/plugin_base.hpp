@@ -103,34 +103,6 @@ class BasePlugin
         return selectPhantomNodes<true>(owned_alternatives);
     }
 
-    // Falls back to default_radius for non-set radii
-    std::vector<std::vector<PhantomNodeWithDistance>>
-    GetPhantomNodesInRange(const datafacade::BaseDataFacade &facade,
-                           const api::BaseParameters &parameters,
-                           const std::vector<double> &radiuses,
-                           bool use_all_edges = false) const
-    {
-        std::vector<std::vector<PhantomNodeWithDistance>> phantom_nodes(
-            parameters.coordinates.size());
-        BOOST_ASSERT(radiuses.size() == parameters.coordinates.size());
-
-        const bool use_bearings = !parameters.bearings.empty();
-        const bool use_approaches = !parameters.approaches.empty();
-
-        for (const auto i : util::irange<std::size_t>(0UL, parameters.coordinates.size()))
-        {
-            phantom_nodes[i] = facade.NearestPhantomNodesInRange(
-                parameters.coordinates[i],
-                radiuses[i],
-                use_bearings ? parameters.bearings[i] : std::nullopt,
-                use_approaches && parameters.approaches[i] ? parameters.approaches[i].value()
-                                                           : engine::Approach::UNRESTRICTED,
-                use_all_edges);
-        }
-
-        return phantom_nodes;
-    }
-
     std::vector<std::vector<PhantomNodeWithDistance>>
     GetPhantomNodes(const datafacade::BaseDataFacade &facade,
                     const api::BaseParameters &parameters,
@@ -153,26 +125,22 @@ class BasePlugin
                 use_bearings ? parameters.bearings[i] : std::nullopt,
                 use_approaches && parameters.approaches[i] ? parameters.approaches[i].value()
                                                            : engine::Approach::UNRESTRICTED);
-
-            // we didn't find a fitting node, return error
-            if (phantom_nodes[i].empty())
-            {
-                continue;
-            }
         }
         return phantom_nodes;
     }
 
     std::vector<PhantomCandidateAlternatives>
     GetPhantomNodes(const datafacade::BaseDataFacade &facade,
-                    const api::BaseParameters &parameters) const
+                    const api::BaseParameters &parameters,
+                    DistanceOffsets offsets = DistanceOffsets::Compute) const
     {
         std::vector<PhantomCandidateAlternatives> alternatives(parameters.coordinates.size());
 
         BOOST_ASSERT(parameters.IsValid());
         for (std::size_t i = 0; i < parameters.coordinates.size(); ++i)
         {
-            alternatives[i] = GetPhantomNode(facade, parameters, i, parameters.coordinates[i]);
+            alternatives[i] =
+                GetPhantomNode(facade, parameters, i, parameters.coordinates[i], offsets);
 
             // we didn't find a fitting node, return error
             if (alternatives[i].first.empty())
@@ -191,7 +159,8 @@ class BasePlugin
     PhantomCandidateAlternatives GetPhantomNode(const datafacade::BaseDataFacade &facade,
                                                 const api::BaseParameters &parameters,
                                                 std::size_t i,
-                                                util::Coordinate coordinate) const
+                                                util::Coordinate coordinate,
+                                                DistanceOffsets offsets) const
     {
         const auto approach = !parameters.approaches.empty() && parameters.approaches[i]
                                   ? *parameters.approaches[i]
@@ -207,7 +176,8 @@ class BasePlugin
             parameters.radiuses.empty() ? default_radius : parameters.radiuses[i],
             parameters.bearings.empty() ? std::nullopt : parameters.bearings[i],
             approach,
-            parameters.snapping == api::BaseParameters::SnappingType::Any);
+            parameters.snapping == api::BaseParameters::SnappingType::Any,
+            offsets);
     }
 
     std::string

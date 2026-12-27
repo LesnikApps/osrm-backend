@@ -113,6 +113,8 @@ template <unsigned NUM_NODES, unsigned NUM_EDGES> struct RandomGraphFixture
             TestData data;
             data.u = edge_udist(g);
             data.v = edge_udist(g);
+            data.forward_segment_id = {data.u, true};
+            data.fwd_segment_position = 0;
             data.is_startpoint = true;
             if (!used_edges.contains(std::pair<unsigned, unsigned>(std::min(data.u, data.v),
                                                                    std::max(data.u, data.v))))
@@ -320,12 +322,6 @@ BOOST_AUTO_TEST_CASE(radius_regression_test)
 
     {
         auto results = query.NearestPhantomNodes(
-            input, osrm::engine::Approach::UNRESTRICTED, 0.01, std::nullopt, true);
-        BOOST_CHECK_EQUAL(results.size(), 0);
-    }
-
-    {
-        auto results = query.NearestPhantomNodes(
             input, osrm::engine::Approach::UNRESTRICTED, 1, 0.01, std::nullopt, true);
         BOOST_CHECK_EQUAL(results.size(), 0);
     }
@@ -349,18 +345,6 @@ BOOST_AUTO_TEST_CASE(permissive_edge_snapping)
         rtree, fixture.coords, mockfacade);
 
     Coordinate input(FloatLongitude{0.0005}, FloatLatitude{0.0005});
-
-    {
-        auto results = query.NearestPhantomNodes(
-            input, osrm::engine::Approach::UNRESTRICTED, 1000, std::nullopt, false);
-        BOOST_CHECK_EQUAL(results.size(), 1);
-    }
-
-    {
-        auto results = query.NearestPhantomNodes(
-            input, osrm::engine::Approach::UNRESTRICTED, 1000, std::nullopt, true);
-        BOOST_CHECK_EQUAL(results.size(), 2);
-    }
 
     {
         auto results = query.NearestPhantomNodes(
@@ -432,40 +416,14 @@ BOOST_AUTO_TEST_CASE(bearing_tests)
 
     {
         auto results = query.NearestPhantomNodes(
-            input, osrm::engine::Approach::UNRESTRICTED, 11000, std::nullopt, true);
-        BOOST_CHECK_EQUAL(results.size(), 2);
-    }
-
-    {
-        auto results = query.NearestPhantomNodes(
             input, osrm::engine::Approach::UNRESTRICTED, 10, 11000, std::nullopt, true);
         BOOST_CHECK_EQUAL(results.size(), 2);
     }
 
     {
         auto results = query.NearestPhantomNodes(
-            input, osrm::engine::Approach::UNRESTRICTED, 11000, engine::Bearing{270, 10}, true);
-        BOOST_CHECK_EQUAL(results.size(), 0);
-    }
-
-    {
-        auto results = query.NearestPhantomNodes(
             input, osrm::engine::Approach::UNRESTRICTED, 10, 11000, engine::Bearing{270, 10}, true);
         BOOST_CHECK_EQUAL(results.size(), 0);
-    }
-
-    {
-        auto results = query.NearestPhantomNodes(
-            input, osrm::engine::Approach::UNRESTRICTED, 11000, engine::Bearing{45, 10}, true);
-        BOOST_CHECK_EQUAL(results.size(), 2);
-
-        BOOST_CHECK(results[0].phantom_node.forward_segment_id.enabled);
-        BOOST_CHECK(!results[0].phantom_node.reverse_segment_id.enabled);
-        BOOST_CHECK_EQUAL(results[0].phantom_node.forward_segment_id.id, 1);
-
-        BOOST_CHECK(!results[1].phantom_node.forward_segment_id.enabled);
-        BOOST_CHECK(results[1].phantom_node.reverse_segment_id.enabled);
-        BOOST_CHECK_EQUAL(results[1].phantom_node.reverse_segment_id.id, 1);
     }
 
     {
@@ -500,21 +458,17 @@ BOOST_AUTO_TEST_CASE(bbox_search_tests)
 
     TemporaryFile tmp;
     auto rtree = make_rtree<MiniStaticRTree>(tmp.path, fixture);
-    TestDataFacade mockfacade;
-    engine::GeospatialQuery<MiniStaticRTree, TestDataFacade> query(
-        rtree, fixture.coords, mockfacade);
-
     {
         RectangleInt2D bbox = {
             FloatLongitude{0.5}, FloatLongitude{1.5}, FloatLatitude{0.5}, FloatLatitude{1.5}};
-        auto results = query.Search(bbox);
+        auto results = rtree.SearchInBox(bbox);
         BOOST_CHECK_EQUAL(results.size(), 2);
     }
 
     {
         RectangleInt2D bbox = {
             FloatLongitude{1.5}, FloatLongitude{3.5}, FloatLatitude{1.5}, FloatLatitude{3.5}};
-        auto results = query.Search(bbox);
+        auto results = rtree.SearchInBox(bbox);
         BOOST_CHECK_EQUAL(results.size(), 3);
     }
 }

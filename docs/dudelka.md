@@ -209,10 +209,10 @@ is made in this phase.
 Match and Tile HTTP/C++ services, parsers and dedicated routing implementations
 are removed. Alternative route searches are removed; `alternatives=false` and
 `alternatives=0` remain accepted, positive requests return `NotImplemented`.
-The CH shortest-path and matrix searches are unchanged. MLD query implementations,
-matching helper types, and MLD search heaps are removed in all builds.
-Shared profile/storage fields remain; this phase does not change the serialized
-graph contract.
+CH is the only query algorithm. All builds omit the MLD query facades,
+Match range search and Tile lookup. Area snapping still uses the underlying
+R-tree box search. Lua profiles still set the serialized matching speed field,
+which the router ignores.
 
 
 Keep Route, Nearest, Table, Trip, JSON, geometry, hints, distance annotations,
@@ -308,6 +308,58 @@ time per 15-stop solve fell from 808 to 383 µs with fixed endpoints and
 from 1,751 to 859 µs for round trips. These measurements exclude snapping,
 CH searches and HTTP processing. Use the regional benchmark below to check
 end-to-end performance on Linux. No graph rebuild is needed for these changes.
+
+## Query bundles
+
+Run [the packager](../scripts/dudelka_package.py) on a completed production
+CH graph as shown in the [quick start](../README.md#3-package-and-serve-the-walking-graph).
+It checks the CH layout and connectivity checksum, copies the query files
+and writes `SHA256SUMS`. It includes all three open-area files when present.
+For an embedded RQL index it also checks the edge checksum and copies `.ebg`.
+Use `--guidance` for routers that load `GUIDANCE_DETAILS`. Release scripts
+should verify the manifest instead of assuming a fixed file count.
+
+### Road index format
+
+Extraction writes the only supported road index format directly to
+`.osrm.fileIndex`. The 64-byte header contains `OSRMLF01`, a little-endian
+32-bit record count, a 32-bit leaf capacity and 48 zero bytes. Each road
+record occupies 16 bytes. Each full leaf retains 204 segments and spans
+51 cache lines of 64 bytes. The separate open-area index is unchanged.
+
+Each of the four words carries a 26-bit ID. The largest coordinate ID is
+67,108,863. The largest segment ID is 67,108,862 because the all-ones value
+represents a missing reverse segment. The segment position has 15 bits.
+An extract exceeding the limits fails instead of truncating IDs.
+Partitioning renumbers packed segment IDs in place. Packaging checks
+the header and leaf count against `.ramIndex` and copies the index unchanged.
+
+**Rebuild the graph and all readers together.** New readers reject the old
+raw index. Older readers cannot safely interpret the new file with the same
+name. Run extraction, optional partitioning and contraction with matching
+tools in a new directory. Rebuild RQL against the same OSRM revision if it
+shares this graph. Verify the manifest, run the router with `--trial=1`
+and the deployment flags, then switch the graph and binaries together.
+Roll back using the previous graph and its matching binaries.
+
+The [smoke test](../scripts/dudelka-smoke.py) checks extraction, partitioning,
+invalid input, and HTTP behavior with and without guidance details. See the
+[regional measurements](dudelka-redundancy-audit.md). On Linux, benchmark a
+regional bundle with coordinates inside the graph.
+
+```sh
+python3 scripts/ch_benchmark.py build/query/map.osrm build/osrm-routed \
+  --no-guidance --center 60.5975 56.8389 --spread 0.02 --points 16 \
+  --rounds 6 --samples 32 --requests 32 --workload client --workload nearest
+```
+
+### Snapping
+
+Production snapping reuses the verified duration metric for both weight
+and duration. Compact Route, its smart-snap candidates, order-only Trip and
+duration-only Table skip summing distances across the rest of the geometry.
+They retain both partial segment distances and direction validity checks.
+Distance Table still needs the full offsets and CH edge distances.
 
 ## Spatial layout and rollout
 

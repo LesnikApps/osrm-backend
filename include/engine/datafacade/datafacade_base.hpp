@@ -10,7 +10,6 @@
 
 #include "extractor/area_routing_data.hpp"
 #include "extractor/class_data.hpp"
-#include "extractor/edge_based_node_segment.hpp"
 #include "extractor/maneuver_override.hpp"
 #include "extractor/query_node.hpp"
 #include "extractor/segment_data_container.hpp"
@@ -47,8 +46,6 @@ namespace osrm::engine::datafacade
 class BaseDataFacade
 {
   public:
-    using RTreeLeaf = extractor::EdgeBasedNodeSegment;
-
     using NodeForwardRange = std::span<const NodeID>;
     using NodeReverseRange = std::ranges::reverse_view<NodeForwardRange>;
 
@@ -119,9 +116,6 @@ class BaseDataFacade
 
     virtual std::vector<std::string> GetClasses(const extractor::ClassData class_data) const = 0;
 
-    virtual std::vector<RTreeLeaf> GetEdgesInBox(const util::Coordinate south_west,
-                                                 const util::Coordinate north_east) const = 0;
-
     /**
      * @brief The meshed open areas whose bounding box contains the coordinate.
      *
@@ -143,25 +137,20 @@ class BaseDataFacade
     { return {}; }
 
     virtual std::vector<PhantomNodeWithDistance>
-    NearestPhantomNodesInRange(const util::Coordinate input_coordinate,
-                               const double max_distance,
-                               const std::optional<Bearing> bearing,
-                               const Approach approach,
-                               const bool use_all_edges) const = 0;
-
-    virtual std::vector<PhantomNodeWithDistance>
     NearestPhantomNodes(const util::Coordinate input_coordinate,
                         const size_t max_results,
                         const std::optional<double> max_distance,
                         const std::optional<Bearing> bearing,
-                        const Approach approach) const = 0;
+                        const Approach approach,
+                        DistanceOffsets offsets = DistanceOffsets::Compute) const = 0;
 
-    virtual PhantomCandidateAlternatives
-    NearestCandidatesWithAlternativeFromBigComponent(const util::Coordinate input_coordinate,
-                                                     const std::optional<double> max_distance,
-                                                     const std::optional<Bearing> bearing,
-                                                     const Approach approach,
-                                                     const bool use_all_edges) const = 0;
+    virtual PhantomCandidateAlternatives NearestCandidatesWithAlternativeFromBigComponent(
+        const util::Coordinate input_coordinate,
+        const std::optional<double> max_distance,
+        const std::optional<Bearing> bearing,
+        const Approach approach,
+        const bool use_all_edges,
+        DistanceOffsets offsets = DistanceOffsets::Compute) const = 0;
 
     virtual bool HasLaneData(const EdgeID edge_based_edge_id) const = 0;
     virtual util::guidance::LaneTupleIdPair GetLaneData(const EdgeID edge_based_edge_id) const = 0;
@@ -190,8 +179,6 @@ class BaseDataFacade
 #endif
 
     virtual bool GetContinueStraightDefault() const = 0;
-
-    virtual double GetMapMatchingMaxSpeed() const = 0;
 
     virtual double GetMaxCollapseDistance() const = 0;
 

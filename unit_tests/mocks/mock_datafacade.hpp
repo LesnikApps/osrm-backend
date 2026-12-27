@@ -77,24 +77,13 @@ class MockBaseDataFacade : public engine::datafacade::BaseDataFacade
     osrm::guidance::TurnInstruction
     GetTurnInstructionForEdgeID(const EdgeID /* id */) const override
     { return osrm::guidance::TurnInstruction::NO_TURN(); }
-    std::vector<RTreeLeaf> GetEdgesInBox(const util::Coordinate /* south_west */,
-                                         const util::Coordinate /*north_east */) const override
-    { return {}; }
-
-    std::vector<engine::PhantomNodeWithDistance>
-    NearestPhantomNodesInRange(const util::Coordinate /*input_coordinate*/,
-                               const double /*max_distance*/,
-                               const std::optional<engine::Bearing> /*bearing*/,
-                               const engine::Approach /*approach*/,
-                               const bool /*use_all_edges*/) const override
-    { return {}; };
-
     std::vector<engine::PhantomNodeWithDistance>
     NearestPhantomNodes(const util::Coordinate /*input_coordinate*/,
                         const size_t /*max_results*/,
                         const std::optional<double> /*max_distance*/,
                         const std::optional<engine::Bearing> /*bearing*/,
-                        const engine::Approach /*approach*/) const override
+                        const engine::Approach /*approach*/,
+                        engine::DistanceOffsets = engine::DistanceOffsets::Compute) const override
     { return {}; };
 
     engine::PhantomCandidateAlternatives NearestCandidatesWithAlternativeFromBigComponent(
@@ -102,7 +91,8 @@ class MockBaseDataFacade : public engine::datafacade::BaseDataFacade
         const std::optional<double> /*max_distance*/,
         const std::optional<engine::Bearing> /*bearing*/,
         const engine::Approach /*approach*/,
-        const bool /*use_all_edges*/) const override
+        const bool /*use_all_edges*/,
+        engine::DistanceOffsets) const override
     { return {}; };
 
     std::uint32_t GetCheckSum() const override { return 0; }
@@ -124,7 +114,6 @@ class MockBaseDataFacade : public engine::datafacade::BaseDataFacade
     std::string_view GetExitsForID(const StringViewID) const override final { return {}; }
 
     bool GetContinueStraightDefault() const override { return true; }
-    double GetMapMatchingMaxSpeed() const override { return 180 / 3.6; }
     double GetMaxCollapseDistance() const override { return 30.0; }
     const char *GetWeightName() const override final { return "duration"; }
     unsigned GetWeightPrecision() const override final { return 1; }

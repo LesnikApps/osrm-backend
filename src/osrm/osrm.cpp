@@ -26,8 +26,8 @@ OSRM::OSRM(engine::EngineConfig &config)
     if (config.use_shared_memory || !config.use_mmap || !config.memory_file.empty() ||
         !config.dataset_name.empty())
         throw util::exception("Dudelka runtime requires direct mmap");
-    config.storage_config.ch_only = true;
 #endif
+    config.storage_config.ch_only = true;
 
     if (!config.use_shared_memory)
         (void)storage::isCompactDataset(config.storage_config.base_path);

@@ -1,6 +1,7 @@
 #ifndef STATIC_RTREE_HPP
 #define STATIC_RTREE_HPP
 
+#include "extractor/packed_rtree.hpp"
 #include "storage/tar_fwd.hpp"
 #include "osrm/coordinate.hpp"
 #include "util/bearing.hpp"
@@ -32,6 +33,7 @@
 #include <limits>
 #include <queue>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace osrm::util
@@ -151,9 +153,13 @@ class StaticRTree
     using EdgeData = EdgeDataT;
     using CoordinateList = Vector<util::Coordinate>;
 
-    static_assert(LEAF_PAGE_SIZE >= sizeof(EdgeDataT), "page size is too small");
+    static constexpr bool Road = std::is_same_v<EdgeDataT, extractor::EdgeBasedNodeSegment>;
+    using Packed = extractor::PackedRTreeView;
+    using DiskRecord = std::conditional_t<Road, Packed::Record, EdgeDataT>;
+    static_assert(LEAF_PAGE_SIZE >= sizeof(DiskRecord), "page size is too small");
     static_assert(((LEAF_PAGE_SIZE - 1) & LEAF_PAGE_SIZE) == 0, "page size is not a power of 2");
-    static constexpr std::uint32_t LEAF_NODE_SIZE = (LEAF_PAGE_SIZE / sizeof(EdgeDataT));
+    static constexpr std::uint32_t LEAF_NODE_SIZE =
+        Road && LEAF_PAGE_SIZE == 4096 ? Packed::LeafSize : LEAF_PAGE_SIZE / sizeof(DiskRecord);
 
     struct CandidateSegment
     {
@@ -252,8 +258,55 @@ class StaticRTree
     Vector<std::uint64_t> m_tree_level_starts;
     // mmap'd .fileIndex file
     boost::iostreams::mapped_file_source m_objects_region;
-    // This is a view of the EdgeDataT data mmap'd from the .fileIndex file
-    util::vector_view<const EdgeDataT> m_objects;
+    std::conditional_t<Road, Packed, util::vector_view<const EdgeDataT>> m_objects;
+
+    void mapObjects(const std::filesystem::path &path, std::size_t segment_count)
+    {
+        const auto records = mmapFile<DiskRecord>(path, m_objects_region);
+        if constexpr (Road)
+        {
+            if (m_objects_region.size() % sizeof(DiskRecord))
+                throw util::exception("Invalid packed R-tree extent. Rebuild the graph.");
+            m_objects = Packed({records.data(), records.size()},
+                               LEAF_NODE_SIZE,
+                               m_coordinate_list.size(),
+                               segment_count);
+        }
+        else
+            m_objects = records;
+    }
+
+    void validateLeaves() const
+    {
+        if constexpr (Road)
+        {
+            if (m_tree_level_starts.size() < 2 ||
+                m_tree_level_starts.back() != m_search_tree.size() ||
+                GetLevelSize(m_tree_level_starts.size() - 2) !=
+                    (m_objects.size() - 1) / LEAF_NODE_SIZE + 1)
+                throw util::exception("Invalid packed R-tree leaf count");
+        }
+    }
+
+    std::pair<NodeID, NodeID> endpoints(std::size_t index) const
+    {
+        if constexpr (Road)
+            return m_objects.endpoints(index);
+        else
+        {
+            const auto &edge = m_objects.data()[index];
+            return {edge.u, edge.v};
+        }
+    }
+
+    EdgeDataT readObject(std::size_t index) const
+    {
+        BOOST_ASSERT(index < m_objects.size());
+        if constexpr (Road)
+            return m_objects[index];
+        else
+            return m_objects.data()[index];
+    }
 
   public:
     StaticRTree() = default;
@@ -305,12 +358,17 @@ class StaticRTree
         {
             std::ofstream out_objects(on_disk_file_name, std::ios::binary);
             constexpr std::size_t BatchSize = 4096;
-            std::vector<EdgeDataT> batch;
+            if constexpr (Road)
+            {
+                const auto header = Packed::makeHeader(element_count, LEAF_NODE_SIZE);
+                out_objects.write(reinterpret_cast<const char *>(header.data()), sizeof(header));
+            }
+            std::vector<DiskRecord> batch;
             batch.reserve(BatchSize);
             const auto flush = [&]
             {
                 out_objects.write(reinterpret_cast<const char *>(batch.data()),
-                                  batch.size() * sizeof(EdgeDataT));
+                                  batch.size() * sizeof(DiskRecord));
                 if (!out_objects)
                     throw util::exception("Failed writing spatial index " +
                                           on_disk_file_name.string());
@@ -335,7 +393,10 @@ class StaticRTree
                         input_wrapper_vector[wrapped_element_index].m_original_index;
                     const EdgeDataT &object = input_data_vector[input_object_index];
 
-                    batch.push_back(object);
+                    if constexpr (Road)
+                        batch.push_back(Packed::encode(object));
+                    else
+                        batch.push_back(object);
                     if (batch.size() == BatchSize)
                         flush();
 
@@ -373,7 +434,7 @@ class StaticRTree
                 throw util::exception("Failed closing spatial index " + on_disk_file_name.string());
         }
         // mmap as read-only now
-        m_objects = mmapFile<EdgeDataT>(on_disk_file_name, m_objects_region);
+        mapObjects(on_disk_file_name, Packed::Mask);
 
         // Should hold the number of nodes at the lowest level of the graph (closest
         // to the data)
@@ -462,10 +523,8 @@ class StaticRTree
     explicit StaticRTree(const std::filesystem::path &on_disk_file_name,
                          const Vector<Coordinate> &coordinate_list)
         requires(Ownership == storage::Ownership::Container)
-        : m_coordinate_list(coordinate_list.data(), coordinate_list.size()),
-          m_objects(mmapFile<EdgeDataT>(on_disk_file_name, m_objects_region))
-    {
-    }
+        : m_coordinate_list(coordinate_list.data(), coordinate_list.size())
+    { mapObjects(on_disk_file_name, Packed::Mask); }
 
     /**
      * Constructs an r-tree from blocks of memory loaded by someone else
@@ -476,13 +535,14 @@ class StaticRTree
     explicit StaticRTree(Vector<TreeNode> search_tree_,
                          Vector<std::uint64_t> tree_level_starts,
                          const std::filesystem::path &on_disk_file_name,
-                         const Vector<Coordinate> &coordinate_list)
+                         const Vector<Coordinate> &coordinate_list,
+                         std::size_t segment_count = Packed::Mask)
         : m_search_tree(std::move(search_tree_)),
           m_coordinate_list(coordinate_list.data(), coordinate_list.size()),
           m_tree_level_starts(std::move(tree_level_starts))
     {
-        BOOST_ASSERT(m_tree_level_starts.size() >= 2);
-        m_objects = mmapFile<EdgeDataT>(on_disk_file_name, m_objects_region);
+        mapObjects(on_disk_file_name, segment_count);
+        validateLeaves();
     }
 
     /* Returns all features inside the bounding box.
@@ -504,45 +564,6 @@ class StaticRTree
             [](const CandidateSegment &) { return std::make_pair(true, true); },
             [max_results](const std::size_t num_results, const CandidateSegment &)
             { return num_results >= max_results; });
-    }
-
-    // NB 1: results are not guaranteed to be sorted by distance
-    // NB 2: maxDistanceMeters is not a hard limit, it's just a way to reduce the number of edges
-    // returned
-    template <typename FilterT>
-    std::vector<CandidateSegment> SearchInRange(const Coordinate input_coordinate,
-                                                double maxDistanceMeters,
-                                                const FilterT filter) const
-    {
-        auto projected_coordinate = web_mercator::fromWGS84(input_coordinate);
-        Coordinate fixed_projected_coordinate{projected_coordinate};
-
-        auto bbox = Rectangle::ExpandMeters(input_coordinate, maxDistanceMeters);
-        std::vector<CandidateSegment> results;
-
-        SearchInBox(
-            bbox,
-            [&results, &filter, fixed_projected_coordinate, this](const EdgeDataT &current_edge)
-            {
-                const auto projected_u = web_mercator::fromWGS84(m_coordinate_list[current_edge.u]);
-                const auto projected_v = web_mercator::fromWGS84(m_coordinate_list[current_edge.v]);
-
-                auto [_, projected_nearest] = coordinate_calculation::projectPointOnSegment(
-                    projected_u, projected_v, fixed_projected_coordinate);
-
-                CandidateSegment current_candidate{projected_nearest, current_edge};
-                auto use_segment = filter(current_candidate);
-                if (!use_segment.first && !use_segment.second)
-                {
-                    return;
-                }
-                current_candidate.data.forward_segment_id.enabled &= use_segment.first;
-                current_candidate.data.reverse_segment_id.enabled &= use_segment.second;
-
-                results.push_back(current_candidate);
-            });
-
-        return results;
     }
 
     // Return edges in distance order with the coordinate of the closest point on the edge.
@@ -586,10 +607,8 @@ class StaticRTree
             }
             else
             { // current candidate is an actual road segment
-                const auto &edge_data = m_objects[current_query_node.segment_index];
-                // We deliberately make an edge data copy here, we mutate the value below
                 CandidateSegment current_candidate{current_query_node.fixed_projected_coordinate,
-                                                   edge_data};
+                                                   readObject(current_query_node.segment_index)};
 
                 // to allow returns of no-results if too restrictive filtering, this needs to be
                 // done here even though performance would indicate that we want to stop after
@@ -643,7 +662,7 @@ class StaticRTree
                 // last
                 for (const auto current_child_index : child_indexes(current_tree_index))
                 {
-                    const auto &current_edge = m_objects[current_child_index];
+                    const auto current_edge = readObject(current_child_index);
 
                     // we don't need to project the coordinates here,
                     // because we use the unprojected rectangle to test against
@@ -700,10 +719,9 @@ class StaticRTree
 
         for (const auto i : child_indexes(leaf_id))
         {
-            const auto &current_edge = m_objects[i];
-
-            const auto projected_u = web_mercator::fromWGS84(m_coordinate_list[current_edge.u]);
-            const auto projected_v = web_mercator::fromWGS84(m_coordinate_list[current_edge.v]);
+            const auto [u, v] = endpoints(i);
+            const auto projected_u = web_mercator::fromWGS84(m_coordinate_list[u]);
+            const auto projected_v = web_mercator::fromWGS84(m_coordinate_list[v]);
 
             FloatCoordinate projected_nearest;
             std::tie(std::ignore, projected_nearest) =
@@ -742,23 +760,26 @@ class StaticRTree
 
         for (const auto child_index : child_indexes(parent))
         {
-            const auto &child = m_search_tree[child_index];
+            BOOST_ASSERT(child_index < std::numeric_limits<std::uint32_t>::max());
+            const auto &child = m_search_tree[static_cast<std::uint32_t>(child_index)];
 
             const auto squared_lower_bound_to_element =
                 child.minimum_bounding_rectangle.GetMinSquaredDist(
                     fixed_projected_input_coordinate);
 
-            traversal_queue.emplace(QueryCandidate{
-                squared_lower_bound_to_element,
-                TreeIndex(parent.level + 1, child_index - m_tree_level_starts[parent.level + 1])});
+            const auto offset = child_index - m_tree_level_starts[parent.level + 1];
+            traversal_queue.emplace(
+                QueryCandidate{squared_lower_bound_to_element,
+                               TreeIndex(parent.level + 1, static_cast<std::uint32_t>(offset))});
         }
     }
 
     std::uint64_t GetLevelSize(const std::size_t level) const
     {
         BOOST_ASSERT(m_tree_level_starts.size() > level + 1);
-        BOOST_ASSERT(m_tree_level_starts[level + 1] >= m_tree_level_starts[level]);
-        return m_tree_level_starts[level + 1] - m_tree_level_starts[level];
+        const auto *starts = m_tree_level_starts.data();
+        BOOST_ASSERT(starts[level + 1] >= starts[level]);
+        return starts[level + 1] - starts[level];
     }
 
     /**
@@ -766,7 +787,7 @@ class StaticRTree
      * vectors.
      *
      * when given a TreeIndex that is a leaf node (i.e. at the bottom of the tree),
-     * this function returns indexes valid for `m_objects`
+     * this function returns indexes into the leaf file
      *
      * otherwise, the indexes are to be used with m_search_tree to iterate over
      * the children of `parent`
@@ -777,8 +798,6 @@ class StaticRTree
      */
     range<std::size_t> child_indexes(const TreeIndex &parent) const
     {
-        // If we're looking at a leaf node, the index is from 0 to m_objects.size(),
-        // there is only 1 level of object data in the m_objects array
         if (is_leaf(parent))
         {
             const std::uint64_t first_child_index = parent.offset * LEAF_NODE_SIZE;

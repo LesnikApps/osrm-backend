@@ -80,7 +80,9 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
         return Status::Error;
 
     const auto &facade = algorithms.GetFacade();
-    auto phantom_node_pairs = GetPhantomNodes(facade, route_parameters);
+    const auto offsets =
+        route_parameters.compact ? DistanceOffsets::Skip : DistanceOffsets::Compute;
+    auto phantom_node_pairs = GetPhantomNodes(facade, route_parameters, offsets);
     if (phantom_node_pairs.size() != route_parameters.coordinates.size())
     {
         return Error("NoSegment",
@@ -133,8 +135,12 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
                 const auto nearby = [&](util::Coordinate input)
                 {
                     std::vector<util::Coordinate> locations;
-                    for (const auto &candidate : facade.NearestPhantomNodes(
-                             input, 5, default_radius, std::nullopt, Approach::UNRESTRICTED))
+                    for (const auto &candidate : facade.NearestPhantomNodes(input,
+                                                                            5,
+                                                                            default_radius,
+                                                                            std::nullopt,
+                                                                            Approach::UNRESTRICTED,
+                                                                            offsets))
                     {
                         const auto location = candidate.phantom_node.location;
                         if (candidate.distance < 40. &&
@@ -176,7 +182,7 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
                         const auto num_starts = matrix.coordinates.size();
                         matrix.coordinates.insert(
                             matrix.coordinates.end(), targets.begin(), targets.end());
-                        auto alternatives = GetPhantomNodes(facade, matrix);
+                        auto alternatives = GetPhantomNodes(facade, matrix, offsets);
                         if (alternatives.size() == matrix.coordinates.size())
                         {
                             std::vector<std::size_t> sources(num_starts),
@@ -213,13 +219,15 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
                                     phantom_node_pairs.front() =
                                         row == 0 || facade.GetOpenAreasAt(start).empty()
                                             ? std::move(alternatives[row])
-                                            : GetPhantomNode(facade, route_parameters, 0, start);
+                                            : GetPhantomNode(
+                                                  facade, route_parameters, 0, start, offsets);
                                 if (target_changed)
                                     phantom_node_pairs.back() =
                                         column + 1 == alternatives.size() ||
                                                 facade.GetOpenAreasAt(target).empty()
                                             ? std::move(alternatives[column])
-                                            : GetPhantomNode(facade, route_parameters, 1, target);
+                                            : GetPhantomNode(
+                                                  facade, route_parameters, 1, target, offsets);
                                 if (!phantom_node_pairs.front().first.empty() &&
                                     !phantom_node_pairs.back().first.empty() &&
                                     use_trial(std::move(phantom_node_pairs)) &&
@@ -244,7 +252,7 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
                             if (target == coordinates.back())
                                 continue;
                             phantom_node_pairs.back() = GetPhantomNode(
-                                facade, route_parameters, coordinates.size() - 1, target);
+                                facade, route_parameters, coordinates.size() - 1, target, offsets);
                             const auto &last = phantom_node_pairs.back();
                             if (last.first.empty())
                                 continue;
@@ -317,8 +325,7 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
             route = CollapseInternalRouteResult(route, waypoint_legs);
         }
 
-        api::RouteAPI{facade, route_parameters}.MakeResponse(
-            route, snapped_phantoms, result);
+        api::RouteAPI{facade, route_parameters}.MakeResponse(route, snapped_phantoms, result);
         return Status::Ok;
     }
 

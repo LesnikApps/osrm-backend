@@ -400,9 +400,7 @@ void saveDatasourcesNames(const UpdaterConfig &config)
     sources.SetSourceName(source, extractor::Datasources::DEFAULT_NAME);
     source++;
 
-    // Only write the filename, without path or extension.
-    // This prevents information leakage, and keeps names short
-    // for rendering in the debug tiles.
+    // Keep local paths out of API annotations.
     for (auto const &name : config.segment_speed_lookup_paths)
     {
         sources.SetSourceName(source, std::filesystem::path(name).stem().string());

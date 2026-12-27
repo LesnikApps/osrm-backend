@@ -280,8 +280,8 @@ def prepare(build_dir, profile, workdir, f, whole_graph=False):
                 )
         profile = wrapper
     extract_log = run([os.path.join(build_dir, "osrm-extract"), "-p", profile, osm])
-    run([os.path.join(build_dir, "osrm-partition"), base + ".osrm"])
-    run([os.path.join(build_dir, "osrm-customize"), base + ".osrm"])
+    run([os.path.join(build_dir, "osrm-partition"), "--ch-only", base + ".osrm"])
+    run([os.path.join(build_dir, "osrm-contract"), base + ".osrm"])
     meshed = 0
     for line in extract_log.splitlines():
         if "yielding" in line:
@@ -291,7 +291,7 @@ def prepare(build_dir, profile, workdir, f, whole_graph=False):
 
 def serve(build_dir, dataset, port):
     proc = subprocess.Popen(
-        [os.path.join(build_dir, "osrm-routed"), "-a", "MLD", "-p", str(port), dataset],
+        [os.path.join(build_dir, "osrm-routed"), "-a", "CH", "-p", str(port), dataset],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )

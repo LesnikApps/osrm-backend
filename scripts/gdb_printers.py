@@ -146,7 +146,6 @@ class SVGPrinter (gdb.Command):
         self.re_bbox = None
         self.to_svg = {
             'const osrm::engine::datafacade::ContiguousInternalMemoryDataFacade<osrm::engine::routing_algorithms::ch::Algorithm> &': self.Facade,
-            'const osrm::engine::datafacade::ContiguousInternalMemoryDataFacade<osrm::engine::routing_algorithms::mld::Algorithm> &': self.Facade,
             'osrm::engine::routing_algorithms::Facade': self.Facade,
             'osrm::engine::DataFacade': self.Facade}
 
@@ -222,33 +221,12 @@ class SVGPrinter (gdb.Command):
         result = ''
 
         ## parse additional facade arguments
-        re_float = '[-+]?[0-9]*\.?[0-9]+'
+        re_float = r'[-+]?[0-9]*\.?[0-9]+'
         bbox = re.search('(' + re_float + '),(' + re_float + ');(' + re_float + '),(' + re_float +')', arg)
         bbox = [float(x) for x in bbox.groups()] if bbox else [-180, -90, 180, 90]
-        mld_level = re.search('L:([0-9]+)', arg)
-        mld_level = int(mld_level.group(1)) if mld_level else 0
-
         marginx, marginy = 75, 75
         INVALID_SEGMENT_WEIGHT, MAX_SEGMENT_WEIGHT = gdb.parse_and_eval('INVALID_SEGMENT_WEIGHT'), gdb.parse_and_eval('INVALID_SEGMENT_WEIGHT')
         segment_weight = lambda x: str(x) + (' invalid' if x == INVALID_SEGMENT_WEIGHT else ' max' if x == MAX_SEGMENT_WEIGHT else '')
-
-        if mld_level > 0:
-            mld_facade = facade.cast(gdb.lookup_type('osrm::engine::datafacade::ContiguousInternalMemoryAlgorithmDataFacade<osrm::engine::routing_algorithms::mld::Algorithm>'))
-            mld_partition = mld_facade['mld_partition']
-            mld_levels = call(mld_partition, 'GetNumberOfLevels')
-            if mld_level < mld_levels:
-                sentinel_node = call(mld_partition['partition'], 'size') - 1 # GetSentinelNode
-                number_of_cells = call(mld_partition, 'GetCell', mld_level, sentinel_node) # GetNumberOfCells
-                result += "<defs>"
-                for cell in range(number_of_cells):
-                    result += """
-<filter x="0" y="0" width="1" height="1" id="cellid-{}"><feFlood flood-color="hsl({}, 100%, 82%)"/><feComposite in="SourceGraphic"/></filter>""" \
-                    .format(cell, int(256 * cell / number_of_cells))
-                result += "\n</defs>"
-            else:
-                mld_level = 0
-        else:
-            mld_levels = 0
 
         ## get nodes
         nodes, longitudes, latitudes = SVGPrinter.getNodesInBoundingBox(facade, bbox)
@@ -281,11 +259,10 @@ class SVGPrinter (gdb.Command):
 
             ## add the edge-based node
             ref = 'n' + str(node)
-            cell_background = ' filter="url(#cellid-{})"'.format(call(mld_partition, 'GetCell', mld_level, node)) if mld_level > 0 else ''
             result += '<path id="' + ref + '" class="node" d="M' \
                                  + ' L'.join([t(lonlat(call(facade, 'GetCoordinateOfNode', x))) for x in iterate(geometry)]) \
                                  + '" />'
-            result += '<text' + cell_background + '><textPath class="node ' + direction + '" xlink:href="#' + ref \
+            result += '<text><textPath class="node ' + direction + '" xlink:href="#' + ref \
                                  + '" startOffset="60%">' + str(node) + '</textPath></text>\n'
 
             ## add segments with weights
@@ -359,7 +336,7 @@ class SVGPrinter (gdb.Command):
         try:
             argv = arg.split(' ')
             if len(argv) == 0 or len(argv[0]) == 0:
-                print ('no argument specified\nsvg <varname> [BOUNDING BOX west,south;east,north] [SIZE width,height] [L:MLD level]')
+                print ('no argument specified\nsvg <varname> [BOUNDING BOX west,south;east,north] [SIZE width,height]')
                 return
             val = gdb.parse_and_eval(argv[0])
             dims = re.search('([0-9]+)x([0-9]+)', arg)

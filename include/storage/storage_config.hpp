@@ -95,7 +95,6 @@ struct StorageConfig final : IOConfig
 {
     // Query-side filter only; does not alter any serialized file or preprocessing output.
     bool ch_only = false;
-    bool mld_only = false;
     bool load_turn_data;
 
     StorageConfig(const std::filesystem::path &base,

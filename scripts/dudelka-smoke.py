@@ -3,7 +3,7 @@
 import argparse
 import json
 from pathlib import Path
-import shutil
+import struct
 import subprocess
 import tarfile
 import tempfile
@@ -11,6 +11,8 @@ import time
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+
+from dudelka_package import package
 
 
 def docker(*args):
@@ -87,8 +89,26 @@ def run_smoke(tools, runtime):
         docker("run", "--rm", "-v", mount, tools, "osrm-extract",
                "-t", "1", "--small-component-size", "0", "-p", "/data/foot_area.lua", "/data/tiny.osm")
         assert not stale_names.exists()
+        index = Path(tmp) / "tiny.osrm.fileIndex"
+        before = index.read_bytes()
+        magic, count, capacity, padding = struct.unpack("<8sII48s", before[:64])
+        assert (magic, capacity, padding) == (b"OSRMLF01", 204, bytes(48))
+        assert count and len(before) == 64 + count * 16
+        index.write_bytes(bytes(80))
+        rejected_index = subprocess.run(
+            ["docker", "run", "--rm", "-v", mount, tools, "osrm-partition",
+             "--ch-only", "-t", "1", "/data/tiny.osrm"], capture_output=True, text=True, timeout=20)
+        assert rejected_index.returncode and "Invalid packed R-tree" in (
+            rejected_index.stdout + rejected_index.stderr)
+        index.write_bytes(before)
         docker("run", "--rm", "-v", mount, tools, "osrm-partition",
                "--ch-only", "-t", "1", "/data/tiny.osrm")
+        after = index.read_bytes()
+        assert before[:64] == after[:64] and len(before) == len(after)
+        for offset in range(64, len(before), 16):
+            first, second, u, v = struct.unpack_from("<4I", before, offset)
+            a, b, x, y = struct.unpack_from("<4I", after, offset)
+            assert (first >> 26, second >> 26, u, v) == (a >> 26, b >> 26, x, y)
         assert not (Path(tmp) / "tiny.osrm.partition").exists()
         assert not (Path(tmp) / "tiny.osrm.cells").exists()
         docker("run", "--rm", "-v", mount, tools, "osrm-contract",
@@ -108,13 +128,7 @@ def run_smoke(tools, runtime):
             assert incompatible.returncode != 0 and "identical turn weights and durations" in (
                 incompatible.stdout + incompatible.stderr), (incompatible.stdout, incompatible.stderr)
         query = Path(tmp) / "query"
-        query.mkdir()
-        for suffix in ("datasource_names", "ebg_nodes", "fileIndex", "geometry", "hsgr",
-                       "icd", "maneuver_overrides", "nbg_nodes", "ramIndex", "timestamp",
-                       "tld", "tls", "properties", "openareas", "openareas.ramIndex",
-                       "openareas.fileIndex"):
-            shard = f"tiny.osrm.{suffix}"
-            shutil.copyfile(Path(tmp) / shard, query / shard)
+        package(Path(tmp) / "tiny.osrm", query, guidance=True)
         mount = str(query.resolve()) + ":/data"
 
         nodes = query / "tiny.osrm.ebg_nodes"
@@ -381,16 +395,56 @@ def run_smoke(tools, runtime):
             zero = request(base, "route", coords, alternatives=0,
                            overview="false", steps="false")
             assert zero["routes"][0]["weight"] == probe["routes"][0]["weight"]
+            probes = [
+                ("nearest", "3.0015,45", dict(number=3)),
+                ("route", "3.000,45;3.002,45.00018", dict(compact_options, smart_snap="initial_pair")),
+                ("route", "3.000,45;3.001,45;3.002,45.00018",
+                 dict(compact_options, smart_snap="last_waypoint")),
+                ("table", shared, dict(annotations="duration")),
+                ("table", shared, dict(annotations="duration,distance")),
+                ("table", area_table_points, dict(annotations="duration,distance")),
+                ("trip", shared, dict(roundtrip="false", source="first", destination="last",
+                                      order_only="true")),
+            ]
+            expected = [request(base, service, points, **opts) for service, points, opts in probes]
         except Exception:
             print("Router logs:", flush=True)
             subprocess.run(["docker", "logs", cid], check=False)
             raise
         finally:
             docker("rm", "-f", cid)
-        for suffix in ("tld", "tls", "maneuver_overrides"):
-            (query / ("tiny.osrm." + suffix)).unlink()
+        packed = Path(tmp) / "packed"
+        package(Path(tmp) / "tiny.osrm", packed)
+        mount = str(packed.resolve()) + ":/data"
+        assert (packed / "tiny.osrm.fileIndex").is_file()
+        assert (packed / "tiny.osrm.openareas.fileIndex").is_file()
         docker("run", "--rm", "-v", mount + ":ro", runtime, "osrm-routed",
                "--disable-feature-dataset=GUIDANCE_DETAILS", "--trial=1", "/data/tiny.osrm")
+        cid = docker("run", "-d", "--publish", "127.0.0.1::5000",
+                     "-v", mount + ":ro", runtime, "osrm-routed",
+                     "--disable-feature-dataset=GUIDANCE_DETAILS", "--ip", "0.0.0.0",
+                     "/data/tiny.osrm")
+        try:
+            base = "http://" + docker("port", cid, "5000/tcp")
+            for _ in range(60):
+                try:
+                    request(base, "nearest", "3.0015,45", number=1)
+                    break
+                except OSError:
+                    time.sleep(0.5)
+            else:
+                raise RuntimeError(docker("logs", cid))
+            for (service, points, opts), reference in zip(probes, expected):
+                assert request(base, service, points, **opts) == reference, (service, points)
+        finally:
+            docker("rm", "-f", cid)
+        with (packed / "tiny.osrm.fileIndex").open("r+b") as output:
+            output.write(b"BADMAGIC")
+        corrupt = subprocess.run(
+            ["docker", "run", "--rm", "-v", mount + ":ro", runtime, "osrm-routed",
+             "--disable-feature-dataset=GUIDANCE_DETAILS", "--trial=1", "/data/tiny.osrm"],
+            capture_output=True, text=True, timeout=20)
+        assert corrupt.returncode and "Invalid packed R-tree" in corrupt.stdout + corrupt.stderr
         subprocess.run(["docker", "run", "--rm", "--entrypoint", "sh", runtime,
                         "-ec", "command -v osrm-routed; "
                         "for bin in osrm-extract osrm-contract osrm-partition "

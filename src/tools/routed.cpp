@@ -63,12 +63,10 @@ std::istream &operator>>(std::istream &in, EngineConfig::Algorithm &algorithm)
     in >> token;
     boost::to_lower(token);
 
-    if (token == "ch")
-        algorithm = EngineConfig::Algorithm::CH;
-    else if (token == "mld")
-        algorithm = EngineConfig::Algorithm::MLD;
-    else
-        throw util::RuntimeError(token, ErrorCode::UnknownAlgorithm, SOURCE_REF);
+    if (token != "ch")
+        throw util::RuntimeError(
+            "Dudelka runtime requires CH", ErrorCode::UnknownAlgorithm, SOURCE_REF);
+    algorithm = EngineConfig::Algorithm::CH;
     return in;
 }
 
@@ -257,11 +255,6 @@ inline unsigned generateServerProgramOptions(const int argc,
     }
 
     boost::program_options::notify(option_variables);
-    if (config.algorithm != EngineConfig::Algorithm::CH)
-    {
-        util::Log(logERROR) << "Dudelka runtime requires CH";
-        return INIT_FAILED;
-    }
 #ifdef DUDELKA_CH_MMAP_ONLY
     if (config.use_shared_memory || !config.use_mmap || !config.memory_file.empty() ||
         !config.dataset_name.empty())

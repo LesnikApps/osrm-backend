@@ -68,7 +68,10 @@ Status TablePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithms,
         return Status::Error;
 
     const auto &facade = algorithms.GetFacade();
-    auto phantom_nodes = GetPhantomNodes(facade, params);
+    const bool request_distance =
+        params.annotations & api::TableParameters::AnnotationsType::Distance;
+    auto phantom_nodes = GetPhantomNodes(
+        facade, params, request_distance ? DistanceOffsets::Compute : DistanceOffsets::Skip);
 
     if (phantom_nodes.size() != params.coordinates.size())
     {
@@ -78,8 +81,8 @@ Status TablePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithms,
 
     auto snapped_phantoms = SnapPhantomNodes(std::move(phantom_nodes));
 
-    bool request_distance = params.annotations & api::TableParameters::AnnotationsType::Distance;
-    bool request_duration = params.annotations & api::TableParameters::AnnotationsType::Duration;
+    const bool request_duration =
+        params.annotations & api::TableParameters::AnnotationsType::Duration;
 
     auto result_tables_pair = algorithms.ManyToManySearch(
         snapped_phantoms, params.sources, params.destinations, request_distance);

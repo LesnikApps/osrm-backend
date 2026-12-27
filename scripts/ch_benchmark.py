@@ -14,8 +14,6 @@ import statistics
 import subprocess
 import time
 
-TICKS_PER_SECOND = os.sysconf("SC_CLK_TCK")
-
 
 def workloads(points):
     coords = ";".join(points)
@@ -31,9 +29,11 @@ def workloads(points):
     route = "/route/v1/foot/" + ";".join(points[-4:]) + compact
     pair = "/route/v1/foot/" + ";".join(points[:2]) + compact + "&smart_snap=initial_pair"
     last = "/route/v1/foot/" + ";".join(points[:12]) + compact + "&smart_snap=last_waypoint"
-    return {"duration": [duration], "distance": [distance], "trip": [trip],
+    nearest = f"/nearest/v1/foot/{points[0]}?number=5"
+    return {"duration": [duration], "distance": [distance], "trip": [trip], "nearest": [nearest],
             "route": [route], "mixed": [duration, trip, distance, route],
-            "smart_pair": [pair], "smart_last": [last], "trip_fixed": [fixed_trip]}
+            "smart_pair": [pair], "smart_last": [last], "trip_fixed": [fixed_trip],
+            "client": [route, pair, last, fixed_trip]}
 
 
 def proc_fields(path, *fields):
@@ -52,7 +52,7 @@ def pss(proc):
 def cpu_time(proc):
     # The process name in parentheses can contain spaces.
     stat = (proc / "stat").read_text().rsplit(")", 1)[1].split()
-    return (int(stat[11]) + int(stat[12])) / TICKS_PER_SECOND
+    return (int(stat[11]) + int(stat[12])) / os.sysconf("SC_CLK_TCK")
 
 
 def request(connection, path):
@@ -69,9 +69,11 @@ def run(args, binary, samples):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
-    command = prefix + [str(binary.resolve()), "--algorithm", "CH", "--mmap=1", "--threads=1",
-                        "--verbosity=WARNING", "--ip", "127.0.0.1", "--port", str(port),
-                        str(args.dataset)]
+    command = prefix + [str(binary.resolve()), "--algorithm", "CH", "--mmap=1", "--threads=1"]
+    if getattr(args, "no_guidance", False):
+        command.append("--disable-feature-dataset=GUIDANCE_DETAILS")
+    command.extend(["--verbosity=WARNING", "--ip", "127.0.0.1", "--port", str(port),
+                    str(args.dataset)])
     server = subprocess.Popen(command)
     proc = Path(f"/proc/{server.pid}")
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
@@ -127,6 +129,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", type=Path)
     parser.add_argument("binaries", type=Path, nargs="+")
+    parser.add_argument("--no-guidance", action="store_true", help="Disable GUIDANCE_DETAILS")
     parser.add_argument("--center", type=float, nargs=2, metavar=("LON", "LAT"), required=True)
     parser.add_argument("--spread", type=float, default=0.075, help="Coordinate spread in degrees")
     parser.add_argument("--points", type=int, default=80, choices=range(9, 101), metavar="9..100")
@@ -137,8 +140,8 @@ def main():
     parser.add_argument("--warmup", type=int, default=8)
     parser.add_argument("--server-cpu", type=int)
     parser.add_argument("--workload", action="append",
-                        choices=("duration", "distance", "trip", "route", "mixed",
-                                 "smart_pair", "smart_last", "trip_fixed"))
+                        choices=("duration", "distance", "trip", "route", "mixed", "nearest",
+                                 "smart_pair", "smart_last", "trip_fixed", "client"))
     args = parser.parse_args()
     if args.rounds < 1 or args.requests < 1 or args.warmup < 0:
         parser.error("rounds and requests must be positive and warmup must be nonnegative")
@@ -157,10 +160,13 @@ def main():
         for name, paths in workloads(points).items():
             paths_by_workload.setdefault(name, []).append(paths)
     expected = {}
+    workloads_to_run = args.workload or [
+        name for name in paths_by_workload if name not in ("nearest", "client")
+    ]
     for round_index in range(args.rounds):
         offset = round_index % len(args.binaries)
         binaries = args.binaries[offset:] + args.binaries[:offset]
-        for workload in args.workload or paths_by_workload:
+        for workload in workloads_to_run:
             for binary in binaries:
                 result = run(args, binary, paths_by_workload[workload])
                 digest = result["response_sha256"]

@@ -187,6 +187,7 @@ void read(storage::tar::FileReader &reader,
     storage::serialization::read(reader, name + "/search_tree", rtree.m_search_tree);
     storage::serialization::read(
         reader, name + "/search_tree_level_starts", rtree.m_tree_level_starts);
+    rtree.validateLeaves();
 }
 
 template <class EdgeDataT,

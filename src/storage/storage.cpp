@@ -229,7 +229,7 @@ Storage::Storage(StorageConfig config_) : config(std::move(config_))
          {std::pair{".osrm.hsgr", "/ch"}, std::pair{".osrm.mldgr", "/common"}})
     {
         const auto ch_graph = std::string_view(suffix) == ".osrm.hsgr";
-        if ((config.ch_only && !ch_graph) || (config.mld_only && ch_graph))
+        if (config.ch_only && !ch_graph)
             continue;
         const auto path = config.GetPath(suffix);
         if (!std::filesystem::exists(path))
@@ -455,10 +455,6 @@ std::vector<std::pair<bool, std::filesystem::path>> Storage::GetUpdatableFiles()
                           return file.second == config.GetPath(".osrm.mldgr") ||
                                  file.second == config.GetPath(".osrm.cell_metrics");
                       });
-
-    if (config.mld_only)
-        std::erase_if(
-            files, [&](const auto &file) { return file.second == config.GetPath(".osrm.hsgr"); });
 
     for (const auto &file : files)
     {

@@ -123,7 +123,7 @@ weight_precision              | Unsigned | Decimal precision of edge weights (de
 left_hand_driving             | Boolean  | Force a driving side on every way the OSM tags and location-dependent data leave open. Leave it unset, as the shipped profiles do, to let the driving-side index answer from each way's coordinates instead. See [Driving side](#driving-side)
 use_turn_restrictions         | Boolean  | Are turn restrictions followed? (default `false`)
 continue_straight_at_waypoint | Boolean  | Must the route continue straight on at a via point, or are U-turns allowed? (default `true`)
-max_speed_for_map_matching    | Float    | Maximum vehicle speed to be assumed in matching (in m/s)
+max_speed_for_map_matching    | Float    | Accepted for profile serialization. Unused by Dudelka routing.
 max_turn_weight               | Float    | Maximum turn penalty weight
 force_split_edges             | Boolean  | True value forces a split of forward and backward edges of extracted ways and guarantees that `process_segment` will be called for all segments (default `false`)
 

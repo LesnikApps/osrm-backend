@@ -13,7 +13,7 @@
 namespace osrm::extractor
 {
 
-/// This is what util::StaticRTree serialized and stores on disk
+/// Decoded road segment used by extraction and snapping.
 /// It is generated in EdgeBasedGraphFactory.
 struct EdgeBasedNodeSegment
 {

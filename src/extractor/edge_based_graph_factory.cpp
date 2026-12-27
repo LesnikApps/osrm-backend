@@ -120,6 +120,8 @@ NBGToEBG EdgeBasedGraphFactory::InsertEdgeBasedNode(const NodeID node_u, const N
         forward_geometry.size() ==
         m_compressed_edge_container.getGeometryNodes(edge_id_2, reverse_data.geometry_id).size());
     const auto segment_count = forward_geometry.size();
+    if (segment_count > (1u << 15))
+        throw util::exception("Geometry has too many segments for the packed R-tree");
 
     // There should always be some geometry
     BOOST_ASSERT(0 != segment_count);
@@ -381,6 +383,8 @@ EdgeBasedGraphFactory::GenerateEdgeExpandedNodes(const WayRestrictionMap &way_re
             const auto forward_geometry =
                 m_compressed_edge_container.getGeometryNodes(eid, edge_data.geometry_id);
             const auto segment_count = forward_geometry.size();
+            if (segment_count > (1u << 15))
+                throw util::exception("Geometry has too many segments for the packed R-tree");
 
             NodeID current_edge_source_coordinate_id = node_u;
             const EdgeData &forward_data = m_node_based_graph.GetEdgeData(eid);

@@ -6,17 +6,18 @@
 #include "engine/phantom_node.hpp"
 #include "util/bearing.hpp"
 #include "util/coordinate_calculation.hpp"
-#include "util/rectangle.hpp"
+#include "util/exception.hpp"
 #include "util/typedefs.hpp"
 #include "util/web_mercator.hpp"
 
 #include "osrm/coordinate.hpp"
 
-#include <optional>
-
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <numeric>
+#include <optional>
+#include <utility>
 #include <vector>
 
 namespace osrm::engine
@@ -41,39 +42,6 @@ template <typename RTreeT, typename DataFacadeT> class GeospatialQuery
     {
     }
 
-    std::vector<EdgeData> Search(const util::RectangleInt2D &bbox)
-    { return rtree.SearchInBox(bbox); }
-
-    std::vector<PhantomNodeWithDistance>
-    NearestPhantomNodes(const util::Coordinate input_coordinate,
-                        const Approach approach,
-                        const double max_distance,
-                        const std::optional<Bearing> bearing_with_range,
-                        const std::optional<bool> use_all_edges) const
-    {
-        auto results = rtree.SearchInRange(
-            input_coordinate,
-            max_distance,
-            [this, approach, &input_coordinate, &bearing_with_range, &use_all_edges, max_distance](
-                const CandidateSegment &segment)
-            {
-                auto invalidDistance =
-                    CheckSegmentDistance(input_coordinate, segment, max_distance);
-                if (invalidDistance)
-                {
-                    return std::make_pair(false, false);
-                }
-                auto valid = CheckSegmentExclude(segment) &&
-                             CheckApproach(input_coordinate, segment, approach) &&
-                             (use_all_edges ? HasValidEdge(segment, *use_all_edges)
-                                            : HasValidEdge(segment)) &&
-                             (bearing_with_range ? CheckSegmentBearing(segment, *bearing_with_range)
-                                                 : std::make_pair(true, true));
-                return valid;
-            });
-        return MakePhantomNodes(input_coordinate, results);
-    }
-
     // Returns max_results nearest PhantomNodes that are valid within the provided parameters.
     // Does not filter by small/big component!
     std::vector<PhantomNodeWithDistance>
@@ -82,7 +50,8 @@ template <typename RTreeT, typename DataFacadeT> class GeospatialQuery
                         const size_t max_results,
                         const std::optional<double> max_distance,
                         const std::optional<Bearing> bearing_with_range,
-                        const std::optional<bool> use_all_edges) const
+                        const std::optional<bool> use_all_edges,
+                        DistanceOffsets offsets = DistanceOffsets::Compute) const
     {
         auto results = rtree.Nearest(
             input_coordinate,
@@ -105,7 +74,7 @@ template <typename RTreeT, typename DataFacadeT> class GeospatialQuery
                         CheckSegmentDistance(input_coordinate, segment, *max_distance));
             });
 
-        return MakePhantomNodes(input_coordinate, results);
+        return MakePhantomNodes(input_coordinate, results, offsets);
     }
 
     // Returns a list of phantom node candidates from the nearest location that are valid
@@ -118,7 +87,8 @@ template <typename RTreeT, typename DataFacadeT> class GeospatialQuery
         const Approach approach,
         const std::optional<double> max_distance,
         const std::optional<Bearing> bearing_with_range,
-        const std::optional<bool> use_all_edges) const
+        const std::optional<bool> use_all_edges,
+        DistanceOffsets offsets = DistanceOffsets::Compute) const
     {
         bool has_nearest = false;
         bool has_big_component = false;
@@ -204,14 +174,15 @@ template <typename RTreeT, typename DataFacadeT> class GeospatialQuery
                 return no_more_candidates || too_far_away;
             });
 
-        return MakeAlternativeBigCandidates(input_coordinate, nearest_coord, results);
+        return MakeAlternativeBigCandidates(input_coordinate, nearest_coord, results, offsets);
     }
 
   private:
     PhantomCandidateAlternatives
     MakeAlternativeBigCandidates(const util::Coordinate input_coordinate,
                                  const Coordinate nearest_coord,
-                                 const std::vector<CandidateSegment> &results) const
+                                 const std::vector<CandidateSegment> &results,
+                                 DistanceOffsets offsets) const
     {
         if (results.size() == 0)
         {
@@ -221,8 +192,8 @@ template <typename RTreeT, typename DataFacadeT> class GeospatialQuery
         PhantomNodeCandidates nearest_phantoms;
         PhantomNodeCandidates big_component_phantoms;
 
-        const auto add_to_candidates =
-            [this, &input_coordinate](PhantomNodeCandidates &candidates, const EdgeData data)
+        const auto add_to_candidates = [this, &input_coordinate, offsets](
+                                           PhantomNodeCandidates &candidates, const EdgeData data)
         {
             auto candidate_it =
                 std::find_if(candidates.begin(),
@@ -235,7 +206,7 @@ template <typename RTreeT, typename DataFacadeT> class GeospatialQuery
             if (candidate_it == candidates.end())
             {
                 // First candidate from this segment
-                candidates.push_back(MakePhantomNode(input_coordinate, data).phantom_node);
+                candidates.push_back(MakePhantomNode(input_coordinate, data, offsets).phantom_node);
             }
             else
             {
@@ -279,7 +250,8 @@ template <typename RTreeT, typename DataFacadeT> class GeospatialQuery
                         !(candidate_it->forward_segment_id.enabled &&
                           candidate_it->reverse_segment_id.enabled))
                     {
-                        *candidate_it = MakePhantomNode(input_coordinate, data).phantom_node;
+                        *candidate_it =
+                            MakePhantomNode(input_coordinate, data, offsets).phantom_node;
                     }
                 }
                 else
@@ -288,7 +260,8 @@ template <typename RTreeT, typename DataFacadeT> class GeospatialQuery
                         !candidate_it->reverse_segment_id.enabled ||
                         (data.forward_segment_id.enabled && data.reverse_segment_id.enabled))
                     {
-                        *candidate_it = MakePhantomNode(input_coordinate, data).phantom_node;
+                        *candidate_it =
+                            MakePhantomNode(input_coordinate, data, offsets).phantom_node;
                     }
                 }
             }
@@ -313,19 +286,36 @@ template <typename RTreeT, typename DataFacadeT> class GeospatialQuery
 
     std::vector<PhantomNodeWithDistance>
     MakePhantomNodes(const util::Coordinate input_coordinate,
-                     const std::vector<CandidateSegment> &results) const
+                     const std::vector<CandidateSegment> &results,
+                     DistanceOffsets offsets = DistanceOffsets::Compute) const
     {
         std::vector<PhantomNodeWithDistance> distance_and_phantoms(results.size());
         std::transform(results.begin(),
                        results.end(),
                        distance_and_phantoms.begin(),
-                       [this, &input_coordinate](const CandidateSegment &segment)
-                       { return MakePhantomNode(input_coordinate, segment.data); });
+                       [this, &input_coordinate, offsets](const CandidateSegment &segment)
+                       { return MakePhantomNode(input_coordinate, segment.data, offsets); });
         return distance_and_phantoms;
     }
 
+    template <typename EdgeCost, typename SegmentCost, typename Range>
+    static std::pair<EdgeCost, EdgeCost> snapCosts(
+        const Range &costs, std::size_t position, double ratio, SegmentID segment, bool reverse)
+    {
+        const auto offset = alias_cast<EdgeCost>(
+            std::accumulate(costs.begin(), costs.begin() + position, SegmentCost{0}));
+        auto cost = alias_cast<EdgeCost>(costs[position]);
+        if (segment.id != SPECIAL_SEGMENTID)
+        {
+            const auto partial = to_alias<EdgeCost>(from_alias<double>(cost) * ratio);
+            cost = reverse ? cost - partial : partial;
+        }
+        return {cost, offset};
+    }
+
     PhantomNodeWithDistance MakePhantomNode(const util::Coordinate input_coordinate,
-                                            const EdgeData &data) const
+                                            const EdgeData &data,
+                                            DistanceOffsets offsets) const
     {
         util::Coordinate point_on_segment;
         double ratio;
@@ -349,91 +339,57 @@ template <typename RTreeT, typename DataFacadeT> class GeospatialQuery
         const auto forward_weights = datafacade.GetUncompressedForwardWeights(geometry_id);
         const auto reverse_weights = datafacade.GetUncompressedReverseWeights(geometry_id);
 
-        const auto forward_durations = datafacade.GetUncompressedForwardDurations(geometry_id);
-        const auto reverse_durations = datafacade.GetUncompressedReverseDurations(geometry_id);
-
-        const auto forward_geometry = datafacade.GetUncompressedForwardGeometry(geometry_id);
-
-        const auto forward_weight_offset =
-            // NOLINTNEXTLINE(bugprone-fold-init-type)
-            alias_cast<EdgeWeight>(
-                std::accumulate(forward_weights.begin(),
-                                forward_weights.begin() + data.fwd_segment_position,
-                                SegmentWeight{0}));
-
-        const auto forward_duration_offset =
-            // NOLINTNEXTLINE(bugprone-fold-init-type)
-            alias_cast<EdgeDuration>(
-                std::accumulate(forward_durations.begin(),
-                                forward_durations.begin() + data.fwd_segment_position,
-                                SegmentDuration{0}));
-
-        EdgeDistance forward_distance_offset = {0};
-        // Sum up the distance from the start to the fwd_segment_position
-        for (auto current = forward_geometry.begin();
-             current < forward_geometry.begin() + data.fwd_segment_position;
-             ++current)
-        {
-            forward_distance_offset +=
-                to_alias<EdgeDistance>(util::coordinate_calculation::greatCircleDistance(
-                    datafacade.GetCoordinateOfNode(*current),
-                    datafacade.GetCoordinateOfNode(*std::next(current))));
-        }
-
-        BOOST_ASSERT(data.fwd_segment_position <
-                     std::distance(forward_durations.begin(), forward_durations.end()));
-
-        EdgeWeight forward_weight =
-            alias_cast<EdgeWeight>(forward_weights[data.fwd_segment_position]);
-        EdgeDuration forward_duration =
-            alias_cast<EdgeDuration>(forward_durations[data.fwd_segment_position]);
-        EdgeDistance forward_distance =
-            to_alias<EdgeDistance>(util::coordinate_calculation::greatCircleDistance(
-                datafacade.GetCoordinateOfNode(forward_geometry[data.fwd_segment_position]),
-                point_on_segment));
-
-        const auto reverse_weight_offset = alias_cast<EdgeWeight>(
-            std::accumulate(reverse_weights.begin(),
-                            reverse_weights.end() - data.fwd_segment_position - 1,
-                            SegmentWeight{0}));
-
-        const auto reverse_duration_offset = alias_cast<EdgeDuration>(
-            std::accumulate(reverse_durations.begin(),
-                            reverse_durations.end() - data.fwd_segment_position - 1,
-                            SegmentDuration{0}));
-
-        EdgeDistance reverse_distance_offset = {0};
-        // Sum up the distance from just after the fwd_segment_position to the end
-        for (auto current = forward_geometry.begin() + data.fwd_segment_position + 1;
-             current != std::prev(forward_geometry.end());
-             ++current)
-        {
-            reverse_distance_offset +=
-                to_alias<EdgeDistance>(util::coordinate_calculation::greatCircleDistance(
-                    datafacade.GetCoordinateOfNode(*current),
-                    datafacade.GetCoordinateOfNode(*std::next(current))));
-        }
-
-        EdgeWeight reverse_weight = alias_cast<EdgeWeight>(
-            reverse_weights[reverse_weights.size() - data.fwd_segment_position - 1]);
-        EdgeDuration reverse_duration = alias_cast<EdgeDuration>(
-            reverse_durations[reverse_durations.size() - data.fwd_segment_position - 1]);
-        EdgeDistance reverse_distance =
-            to_alias<EdgeDistance>(util::coordinate_calculation::greatCircleDistance(
-                point_on_segment,
-                datafacade.GetCoordinateOfNode(forward_geometry[data.fwd_segment_position + 1])));
+        const auto position = data.fwd_segment_position;
+        BOOST_ASSERT(position < forward_weights.size());
+        BOOST_ASSERT(reverse_weights.size() == forward_weights.size());
+        const auto reverse_position = reverse_weights.size() - position - 1;
 
         ratio = std::min(1.0, std::max(0.0, ratio));
-        if (data.forward_segment_id.id != SPECIAL_SEGMENTID)
+        const auto [forward_weight, forward_weight_offset] = snapCosts<EdgeWeight, SegmentWeight>(
+            forward_weights, position, ratio, data.forward_segment_id, false);
+        const auto [reverse_weight, reverse_weight_offset] = snapCosts<EdgeWeight, SegmentWeight>(
+            reverse_weights, reverse_position, ratio, data.reverse_segment_id, true);
+
+#ifdef DUDELKA_CH_MMAP_ONLY
+        // The contractor verifies the two metrics on every directed segment.
+        const auto forward_duration_offset = alias_cast<EdgeDuration>(forward_weight_offset);
+        const auto reverse_duration_offset = alias_cast<EdgeDuration>(reverse_weight_offset);
+        const auto forward_duration = alias_cast<EdgeDuration>(forward_weight);
+        const auto reverse_duration = alias_cast<EdgeDuration>(reverse_weight);
+#else
+        const auto [forward_duration, forward_duration_offset] =
+            snapCosts<EdgeDuration, SegmentDuration>(
+                datafacade.GetUncompressedForwardDurations(geometry_id),
+                position,
+                ratio,
+                data.forward_segment_id,
+                false);
+        const auto [reverse_duration, reverse_duration_offset] =
+            snapCosts<EdgeDuration, SegmentDuration>(
+                datafacade.GetUncompressedReverseDurations(geometry_id),
+                reverse_position,
+                ratio,
+                data.reverse_segment_id,
+                true);
+#endif
+
+        const auto forward_geometry = datafacade.GetUncompressedForwardGeometry(geometry_id);
+        const auto distance = [](auto from, auto to)
         {
-            forward_weight = to_alias<EdgeWeight>(from_alias<double>(forward_weight) * ratio);
-            forward_duration = to_alias<EdgeDuration>(from_alias<double>(forward_duration) * ratio);
-        }
-        if (data.reverse_segment_id.id != SPECIAL_SEGMENTID)
+            return to_alias<EdgeDistance>(
+                util::coordinate_calculation::greatCircleDistance(from, to));
+        };
+        const auto coordinate = [&](std::size_t i)
+        { return datafacade.GetCoordinateOfNode(forward_geometry[i]); };
+        const auto forward_distance = distance(coordinate(position), point_on_segment);
+        const auto reverse_distance = distance(point_on_segment, coordinate(position + 1));
+        EdgeDistance forward_distance_offset{0}, reverse_distance_offset{0};
+        if (offsets == DistanceOffsets::Compute)
         {
-            reverse_weight -= to_alias<EdgeWeight>(from_alias<double>(reverse_weight) * ratio);
-            reverse_duration -=
-                to_alias<EdgeDuration>(from_alias<double>(reverse_duration) * ratio);
+            for (std::size_t i = 0; i < position; ++i)
+                forward_distance_offset += distance(coordinate(i), coordinate(i + 1));
+            for (std::size_t i = position + 1; i + 1 < forward_geometry.size(); ++i)
+                reverse_distance_offset += distance(coordinate(i), coordinate(i + 1));
         }
 
         // check phantom node segments validity
@@ -441,12 +397,16 @@ template <typename RTreeT, typename DataFacadeT> class GeospatialQuery
         { return std::find(first, last, INVALID_SEGMENT_WEIGHT) == last; };
         bool is_forward_valid_source =
             areSegmentsValid(forward_weights.begin(), forward_weights.end());
-        bool is_forward_valid_target = areSegmentsValid(
-            forward_weights.begin(), forward_weights.begin() + data.fwd_segment_position + 1);
+        bool is_forward_valid_target =
+            is_forward_valid_source ||
+            areSegmentsValid(forward_weights.begin(),
+                             forward_weights.begin() + data.fwd_segment_position + 1);
         bool is_reverse_valid_source =
             areSegmentsValid(reverse_weights.begin(), reverse_weights.end());
-        bool is_reverse_valid_target = areSegmentsValid(
-            reverse_weights.begin(), reverse_weights.end() - data.fwd_segment_position);
+        bool is_reverse_valid_target =
+            is_reverse_valid_source ||
+            areSegmentsValid(reverse_weights.begin(),
+                             reverse_weights.end() - data.fwd_segment_position);
 
         auto transformed = PhantomNodeWithDistance{
             PhantomNode{data,
@@ -531,12 +491,14 @@ template <typename RTreeT, typename DataFacadeT> class GeospatialQuery
                                                  : (forward_edge_bearing + 180);
 
         const bool forward_bearing_valid =
-            util::bearing::CheckInBounds(
-                std::round(forward_edge_bearing), filter_bearing.bearing, filter_bearing.range) &&
+            util::bearing::CheckInBounds(static_cast<int>(std::round(forward_edge_bearing)),
+                                         filter_bearing.bearing,
+                                         filter_bearing.range) &&
             segment.data.forward_segment_id.enabled;
         const bool backward_bearing_valid =
-            util::bearing::CheckInBounds(
-                std::round(backward_edge_bearing), filter_bearing.bearing, filter_bearing.range) &&
+            util::bearing::CheckInBounds(static_cast<int>(std::round(backward_edge_bearing)),
+                                         filter_bearing.bearing,
+                                         filter_bearing.range) &&
             segment.data.reverse_segment_id.enabled;
         return std::make_pair(forward_bearing_valid, backward_bearing_valid);
     }
@@ -560,12 +522,15 @@ template <typename RTreeT, typename DataFacadeT> class GeospatialQuery
         const auto geometry_id = datafacade.GetGeometryIndex(data.forward_segment_id.id).id;
 
         const auto forward_weights = datafacade.GetUncompressedForwardWeights(geometry_id);
+        const auto reverse_weights = datafacade.GetUncompressedReverseWeights(geometry_id);
+        if (data.fwd_segment_position >= forward_weights.size() ||
+            forward_weights.size() != reverse_weights.size())
+            throw util::exception("Invalid R-tree segment position in geometry");
         if (forward_weights[data.fwd_segment_position] != INVALID_SEGMENT_WEIGHT)
         {
             forward_edge_valid = data.forward_segment_id.enabled;
         }
 
-        const auto reverse_weights = datafacade.GetUncompressedReverseWeights(geometry_id);
         if (reverse_weights[reverse_weights.size() - data.fwd_segment_position - 1] !=
             INVALID_SEGMENT_WEIGHT)
         {

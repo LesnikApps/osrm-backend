@@ -10,6 +10,10 @@
 #include "engine/approach.hpp"
 #include "engine/geospatial_query.hpp"
 
+#include "extractor/datasources.hpp"
+#include "extractor/edge_based_node_segment.hpp"
+#include "extractor/profile_properties.hpp"
+
 #include "storage/shared_datatype.hpp"
 #include "storage/shared_memory_ownership.hpp"
 #include "storage/view_factory.hpp"
@@ -143,8 +147,7 @@ class ContiguousInternalMemoryAlgorithmDataFacade<CH> : public datafacade::Algor
 class ContiguousInternalMemoryDataFacadeBase : public BaseDataFacade
 {
   private:
-    using super = BaseDataFacade;
-    using RTreeLeaf = super::RTreeLeaf;
+    using RTreeLeaf = extractor::EdgeBasedNodeSegment;
     using SharedRTree = util::StaticRTree<RTreeLeaf, storage::Ownership::View>;
     using SharedGeospatialQuery = GeospatialQuery<SharedRTree, BaseDataFacade>;
 
@@ -205,8 +208,7 @@ class ContiguousInternalMemoryDataFacadeBase : public BaseDataFacade
 
     void InitializeInternalPointers(const storage::SharedDataIndex &index,
                                     const std::string &metric_name,
-                                    const std::size_t exclude_index,
-                                    bool ch = false)
+                                    const std::size_t exclude_index)
     {
         m_profile_properties =
             index.GetBlockPtr<extractor::ProfileProperties>("/common/properties");
@@ -219,24 +221,16 @@ class ContiguousInternalMemoryDataFacadeBase : public BaseDataFacade
                 "Duration-only CH requires weight_name=duration and weight_precision=1");
 #endif
 
-        // We no longer use "/common/connectivity_checksum", as osrm.edges is an optional dataset.
-        // Instead, we load the value from the MLD or CH graph, whichever is loaded.
-        if (isIndexed(index, "/mld/connectivity_checksum"))
-        {
-            m_check_sum = *index.GetBlockPtr<std::uint32_t>("/mld/connectivity_checksum");
-        }
-        else
-        {
-            BOOST_ASSERT(isIndexed(index, "/ch/connectivity_checksum"));
-            m_check_sum = *index.GetBlockPtr<std::uint32_t>("/ch/connectivity_checksum");
-        }
+        m_check_sum = *index.GetBlockPtr<std::uint32_t>("/ch/connectivity_checksum");
 
         m_data_timestamp = make_timestamp_view(index, "/common/timestamp");
 
         std::tie(m_coordinate_list, m_osmnodeid_list) =
             make_nbn_data_view(index, "/common/nbn_data");
 
-        m_static_rtree = make_search_tree_view(index, "/common/rtree");
+        edge_based_node_data = make_ebn_data_view(index, "/common/ebg_node_data");
+        m_static_rtree =
+            make_search_tree_view(index, "/common/rtree", edge_based_node_data.NumberOfNodes());
         m_geospatial_query.reset(
             new SharedGeospatialQuery(m_static_rtree, m_coordinate_list, *this));
 
@@ -249,9 +243,7 @@ class ContiguousInternalMemoryDataFacadeBase : public BaseDataFacade
             m_open_area_rtree = make_open_area_tree_view(index, "/common/open_areas/rtree");
         }
 
-        edge_based_node_data = make_ebn_data_view(index, "/common/ebg_node_data");
-        if (ch &&
-            index.HasBlock(std::string("/common/ebg_node_data") + extractor::NodeBlock::ENTRY))
+        if (index.HasBlock(std::string("/common/ebg_node_data") + extractor::NodeBlock::ENTRY))
         {
             const auto offsets = "/ch/metrics/" + metric_name + "/contracted_graph/node_array";
             if (index.GetBlockEntries(offsets) !=
@@ -260,7 +252,7 @@ class ContiguousInternalMemoryDataFacadeBase : public BaseDataFacade
         }
 
         const std::string turn_prefix =
-            ch && index.HasBlock("/ch/turn_penalty/weight") ? "/ch" : "/common";
+            index.HasBlock("/ch/turn_penalty/weight") ? "/ch" : "/common";
         if (isIndexed(index, turn_prefix + "/turn_data"))
         {
             turn_data = make_turn_data_view(index, turn_prefix + "/turn_data");
@@ -330,10 +322,9 @@ class ContiguousInternalMemoryDataFacadeBase : public BaseDataFacade
     // allocator
     ContiguousInternalMemoryDataFacadeBase(std::shared_ptr<ContiguousBlockAllocator> allocator_,
                                            const std::string &metric_name,
-                                           const std::size_t exclude_index,
-                                           bool ch = false)
+                                           const std::size_t exclude_index)
         : allocator(std::move(allocator_))
-    { InitializeInternalPointers(allocator->GetIndex(), metric_name, exclude_index, ch); }
+    { InitializeInternalPointers(allocator->GetIndex(), metric_name, exclude_index); }
 
     // node and edge information access
     util::Coordinate GetCoordinateOfNode(const NodeID node_based_node_id) const override final
@@ -399,15 +390,6 @@ class ContiguousInternalMemoryDataFacadeBase : public BaseDataFacade
         return turn_data->GetTurnInstruction(edge_based_edge_id);
     }
 
-    std::vector<RTreeLeaf> GetEdgesInBox(const util::Coordinate south_west,
-                                         const util::Coordinate north_east) const override final
-    {
-        BOOST_ASSERT(m_geospatial_query.get());
-        const util::RectangleInt2D bbox{
-            south_west.lon, north_east.lon, south_west.lat, north_east.lat};
-        return m_geospatial_query->Search(bbox);
-    }
-
     std::vector<extractor::AreaPolygonSegment>
     GetOpenAreasAt(const util::Coordinate coordinate) const override final
     {
@@ -438,42 +420,31 @@ class ContiguousInternalMemoryDataFacadeBase : public BaseDataFacade
     }
 
     std::vector<PhantomNodeWithDistance>
-    NearestPhantomNodesInRange(const util::Coordinate input_coordinate,
-                               const double max_distance,
-                               const std::optional<Bearing> bearing,
-                               const Approach approach,
-                               const bool use_all_edges) const override final
-    {
-        BOOST_ASSERT(m_geospatial_query.get());
-
-        return m_geospatial_query->NearestPhantomNodes(
-            input_coordinate, approach, max_distance, bearing, use_all_edges);
-    }
-
-    std::vector<PhantomNodeWithDistance>
     NearestPhantomNodes(const util::Coordinate input_coordinate,
                         const size_t max_results,
                         const std::optional<double> max_distance,
                         const std::optional<Bearing> bearing,
-                        const Approach approach) const override final
+                        const Approach approach,
+                        DistanceOffsets offsets = DistanceOffsets::Compute) const override final
     {
         BOOST_ASSERT(m_geospatial_query.get());
 
         return m_geospatial_query->NearestPhantomNodes(
-            input_coordinate, approach, max_results, max_distance, bearing, std::nullopt);
+            input_coordinate, approach, max_results, max_distance, bearing, std::nullopt, offsets);
     }
 
-    PhantomCandidateAlternatives
-    NearestCandidatesWithAlternativeFromBigComponent(const util::Coordinate input_coordinate,
-                                                     const std::optional<double> max_distance,
-                                                     const std::optional<Bearing> bearing,
-                                                     const Approach approach,
-                                                     const bool use_all_edges) const override final
+    PhantomCandidateAlternatives NearestCandidatesWithAlternativeFromBigComponent(
+        const util::Coordinate input_coordinate,
+        const std::optional<double> max_distance,
+        const std::optional<Bearing> bearing,
+        const Approach approach,
+        const bool use_all_edges,
+        DistanceOffsets offsets = DistanceOffsets::Compute) const override final
     {
         BOOST_ASSERT(m_geospatial_query.get());
 
         return m_geospatial_query->NearestCandidatesWithAlternativeFromBigComponent(
-            input_coordinate, approach, max_distance, bearing, use_all_edges);
+            input_coordinate, approach, max_distance, bearing, use_all_edges, offsets);
     }
 
     std::uint32_t GetCheckSum() const override final { return m_check_sum; }
@@ -564,9 +535,6 @@ class ContiguousInternalMemoryDataFacadeBase : public BaseDataFacade
 
     bool GetContinueStraightDefault() const override final
     { return m_profile_properties->continue_straight_at_waypoint; }
-
-    double GetMapMatchingMaxSpeed() const override final
-    { return m_profile_properties->max_speed_for_map_matching; }
 
     double GetMaxCollapseDistance() const override final
     { return m_profile_properties->GetMaxCollapseDistance(); }
@@ -707,119 +675,12 @@ class ContiguousInternalMemoryDataFacade<CH>
     ContiguousInternalMemoryDataFacade(const std::shared_ptr<ContiguousBlockAllocator> &allocator,
                                        const std::string &metric_name,
                                        const std::size_t exclude_index)
-        : ContiguousInternalMemoryDataFacadeBase(allocator, metric_name, exclude_index, true),
+        : ContiguousInternalMemoryDataFacadeBase(allocator, metric_name, exclude_index),
           ContiguousInternalMemoryAlgorithmDataFacade<CH>(allocator, metric_name, exclude_index)
     {
     }
 };
 
-template <> class ContiguousInternalMemoryAlgorithmDataFacade<MLD> : public AlgorithmDataFacade<MLD>
-{
-    // MLD data
-    partitioner::MultiLevelPartitionView mld_partition;
-    partitioner::CellStorageView mld_cell_storage;
-    customizer::CellMetricView mld_cell_metric;
-    using QueryGraph = customizer::MultiLevelEdgeBasedGraphView;
-    using GraphNode = QueryGraph::NodeArrayEntry;
-    using GraphEdge = QueryGraph::EdgeArrayEntry;
-
-    QueryGraph query_graph;
-
-    // Each exclusion and each loaded dataset has its own immutable facade.
-    inline static std::atomic<std::uint64_t> next_unpacking_cache_id{0};
-    const std::uint64_t m_unpacking_cache_id =
-        next_unpacking_cache_id.fetch_add(1, std::memory_order_relaxed);
-
-    void InitializeInternalPointers(const storage::SharedDataIndex &index,
-                                    const std::string &metric_name,
-                                    const std::size_t exclude_index)
-    {
-        mld_partition = make_partition_view(index, "/mld/multilevelpartition");
-        mld_cell_metric =
-            make_filtered_cell_metric_view(index, "/mld/metrics/" + metric_name, exclude_index);
-        mld_cell_storage = make_cell_storage_view(index, "/mld/cellstorage");
-        query_graph = make_multi_level_graph_view(index, "/mld/multilevelgraph");
-    }
-
-    // allocator that keeps the allocation data
-    std::shared_ptr<ContiguousBlockAllocator> allocator;
-
-  public:
-    ContiguousInternalMemoryAlgorithmDataFacade(
-        std::shared_ptr<ContiguousBlockAllocator> allocator_,
-        const std::string &metric_name,
-        const std::size_t exclude_index)
-        : allocator(std::move(allocator_))
-    { InitializeInternalPointers(allocator->GetIndex(), metric_name, exclude_index); }
-
-    std::uint64_t getUnpackingCacheId() const { return m_unpacking_cache_id; }
-
-    const partitioner::MultiLevelPartitionView &GetMultiLevelPartition() const override
-    { return mld_partition; }
-
-    const partitioner::CellStorageView &GetCellStorage() const override { return mld_cell_storage; }
-
-    const customizer::CellMetricView &GetCellMetric() const override { return mld_cell_metric; }
-
-    // search graph access
-    unsigned GetNumberOfNodes() const override final { return query_graph.GetNumberOfNodes(); }
-
-    unsigned GetMaxBorderNodeID() const override final { return query_graph.GetMaxBorderNodeID(); }
-
-    unsigned GetNumberOfEdges() const override final { return query_graph.GetNumberOfEdges(); }
-
-    unsigned GetOutDegree(const NodeID edge_based_node_id) const override final
-    { return query_graph.GetOutDegree(edge_based_node_id); }
-
-    EdgeRange GetAdjacentEdgeRange(const NodeID edge_based_node_id) const override final
-    { return query_graph.GetAdjacentEdgeRange(edge_based_node_id); }
-
-    EdgeWeight GetNodeWeight(const NodeID edge_based_node_id) const override final
-    { return query_graph.GetNodeWeight(edge_based_node_id); }
-
-    EdgeDuration GetNodeDuration(const NodeID edge_based_node_id) const override final
-    { return query_graph.GetNodeDuration(edge_based_node_id); }
-
-    EdgeDistance GetNodeDistance(const NodeID edge_based_node_id) const override final
-    { return query_graph.GetNodeDistance(edge_based_node_id); }
-
-    bool IsForwardEdge(const NodeID edge_based_node_id) const override final
-    { return query_graph.IsForwardEdge(edge_based_node_id); }
-
-    bool IsBackwardEdge(const NodeID edge_based_node_id) const override final
-    { return query_graph.IsBackwardEdge(edge_based_node_id); }
-
-    NodeID GetTarget(const EdgeID edge_based_edge_id) const override final
-    { return query_graph.GetTarget(edge_based_edge_id); }
-
-    EdgeData GetEdgeData(const EdgeID edge_based_edge_id) const override final
-    { return query_graph.GetEdgeData(edge_based_edge_id); }
-
-    EdgeRange GetBorderEdgeRange(const LevelID level,
-                                 const NodeID edge_based_node_id) const override final
-    { return query_graph.GetBorderEdgeRange(level, edge_based_node_id); }
-
-    // searches for a specific edge
-    EdgeID FindEdge(const NodeID edge_based_node_from,
-                    const NodeID edge_based_node_to) const override final
-    { return query_graph.FindEdge(edge_based_node_from, edge_based_node_to); }
-};
-
-template <>
-class ContiguousInternalMemoryDataFacade<MLD> final
-    : public ContiguousInternalMemoryDataFacadeBase,
-      public ContiguousInternalMemoryAlgorithmDataFacade<MLD>
-{
-  private:
-  public:
-    ContiguousInternalMemoryDataFacade(const std::shared_ptr<ContiguousBlockAllocator> &allocator,
-                                       const std::string &metric_name,
-                                       const std::size_t exclude_index)
-        : ContiguousInternalMemoryDataFacadeBase(allocator, metric_name, exclude_index),
-          ContiguousInternalMemoryAlgorithmDataFacade<MLD>(allocator, metric_name, exclude_index)
-    {
-    }
-};
 } // namespace osrm::engine::datafacade
 
 #endif // CONTIGUOUS_INTERNALMEM_DATAFACADE_HPP

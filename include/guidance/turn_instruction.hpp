@@ -318,7 +318,6 @@ struct TurnTypeName
     // String value we return with our API
     const char *external_name;
     // Internal only string name for the turn type - useful for debugging
-    // and used by debug tiles for visualizing hidden turn types
     const char *internal_name;
 };
 
