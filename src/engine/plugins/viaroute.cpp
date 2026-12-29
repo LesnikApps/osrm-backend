@@ -30,22 +30,6 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
 {
     BOOST_ASSERT(route_parameters.IsValid());
 
-    if (!algorithms.HasShortestPathSearch() && route_parameters.coordinates.size() > 2)
-    {
-        return Error("NotImplemented",
-                     "Shortest path search is not implemented for the chosen search algorithm. "
-                     "Only two coordinates supported.",
-                     result);
-    }
-
-    if (!algorithms.HasDirectShortestPathSearch() && !algorithms.HasShortestPathSearch())
-    {
-        return Error(
-            "NotImplemented",
-            "Direct shortest path search is not implemented for the chosen search algorithm.",
-            result);
-    }
-
     if (max_locations_viaroute > 0 &&
         (static_cast<int>(route_parameters.coordinates.size()) > max_locations_viaroute))
     {
@@ -94,7 +78,7 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
     const auto search = [&](std::vector<PhantomNodeCandidates> &snapped)
     {
         InternalRouteResult route;
-        if (snapped.size() == 2 && algorithms.HasDirectShortestPathSearch())
+        if (snapped.size() == 2)
             route = algorithms.DirectShortestPathSearch({snapped[0], snapped[1]});
         else
             route = algorithms.ShortestPathSearch(snapped, route_parameters.continue_straight);
@@ -172,7 +156,7 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
                 if (best >= EdgeDuration{1200})
                 {
                     const auto targets = nearby(coordinates.back());
-                    if (coordinates.size() == 2 && algorithms.HasManyToManySearch())
+                    if (coordinates.size() == 2)
                     {
                         auto starts = route_parameters.smart_snap == SmartSnap::InitialPair
                                           ? nearby(coordinates.front())

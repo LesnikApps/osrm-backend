@@ -390,6 +390,8 @@ class ContiguousInternalMemoryDataFacadeBase : public BaseDataFacade
         return turn_data->GetTurnInstruction(edge_based_edge_id);
     }
 
+    bool MayHaveOpenAreas() const override final { return m_open_area_rtree.has_value(); }
+
     std::vector<extractor::AreaPolygonSegment>
     GetOpenAreasAt(const util::Coordinate coordinate) const override final
     {

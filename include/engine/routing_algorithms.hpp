@@ -39,11 +39,6 @@ class RoutingAlgorithmsInterface
     virtual const RoutingAlgorithms<routing_algorithms::ch::Algorithm> *GetCHAlgorithms() const
     { return nullptr; }
 
-    virtual bool HasShortestPathSearch() const = 0;
-    virtual bool HasDirectShortestPathSearch() const = 0;
-    virtual bool HasManyToManySearch() const = 0;
-    virtual bool SupportsDistanceAnnotationType() const = 0;
-    virtual bool HasExcludeFlags() const = 0;
     virtual bool IsValid() const = 0;
 };
 
@@ -105,21 +100,6 @@ class RoutingAlgorithms final : public RoutingAlgorithmsInterface
         return routing_algorithms::packedShortestPathSearch(
             heaps, *facade, waypoint_candidates, continue_straight_at_waypoint);
     }
-
-    bool HasShortestPathSearch() const final override
-    { return routing_algorithms::HasShortestPathSearch<Algorithm>::value; }
-
-    bool HasDirectShortestPathSearch() const final override
-    { return routing_algorithms::HasDirectShortestPathSearch<Algorithm>::value; }
-
-    bool HasManyToManySearch() const final override
-    { return routing_algorithms::HasManyToManySearch<Algorithm>::value; }
-
-    bool SupportsDistanceAnnotationType() const final override
-    { return routing_algorithms::SupportsDistanceAnnotationType<Algorithm>::value; }
-
-    bool HasExcludeFlags() const final override
-    { return routing_algorithms::HasExcludeFlags<Algorithm>::value; }
 
     bool IsValid() const final override { return static_cast<bool>(facade); }
 

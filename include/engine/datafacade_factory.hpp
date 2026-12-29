@@ -19,24 +19,11 @@ namespace osrm::engine
 // This class selects the right facade for
 template <template <typename A> class FacadeT, typename AlgorithmT> class DataFacadeFactory
 {
-    static constexpr auto has_exclude_flags = routing_algorithms::HasExcludeFlags<AlgorithmT>{};
-
   public:
     using Facade = FacadeT<AlgorithmT>;
     DataFacadeFactory() = default;
 
-    template <typename AllocatorT>
-    DataFacadeFactory(const std::shared_ptr<AllocatorT> &allocator)
-        : DataFacadeFactory(std::move(allocator), has_exclude_flags)
-    { BOOST_ASSERT_MSG(facades.size() >= 1, "At least one datafacade is needed"); }
-
-    template <typename ParameterT> std::shared_ptr<const Facade> Get(const ParameterT &params) const
-    { return Get(params, has_exclude_flags); }
-
-  private:
-    // Algorithm with exclude flags
-    template <typename AllocatorT>
-    DataFacadeFactory(const std::shared_ptr<AllocatorT> &allocator, std::true_type)
+    template <typename AllocatorT> DataFacadeFactory(const std::shared_ptr<AllocatorT> &allocator)
     {
         const auto &index = allocator->GetIndex();
         properties = index.template GetBlockPtr<extractor::ProfileProperties>("/common/properties");
@@ -76,29 +63,8 @@ template <template <typename A> class FacadeT, typename AlgorithmT> class DataFa
         }
     }
 
-    // Algorithm without exclude flags
-    template <typename AllocatorT>
-    DataFacadeFactory(std::shared_ptr<AllocatorT> allocator, std::false_type)
-    {
-        const auto &index = allocator->GetIndex();
-        properties = index.template GetBlockPtr<extractor::ProfileProperties>("/common/properties");
-        const auto &metric_name = properties->GetWeightName();
-        facades.push_back(std::make_shared<const Facade>(allocator, metric_name, 0));
-    }
-
-    // Default for non-exclude flags: return only facade
-    std::shared_ptr<const Facade> Get(const api::BaseParameters &params, std::false_type) const
-    {
-        if (!params.exclude.empty())
-        {
-            return {};
-        }
-
-        return facades[0];
-    }
-
     // Selection logic for finding the corresponding datafacade for the given parameters
-    std::shared_ptr<const Facade> Get(const api::BaseParameters &params, std::true_type) const
+    std::shared_ptr<const Facade> Get(const api::BaseParameters &params) const
     {
         if (params.exclude.empty())
             return facades[0];
@@ -129,6 +95,7 @@ template <template <typename A> class FacadeT, typename AlgorithmT> class DataFa
         return {};
     }
 
+  private:
     std::vector<std::shared_ptr<const Facade>> facades;
     std::unordered_map<std::string, extractor::ClassData> name_to_class;
     const extractor::ProfileProperties *properties = nullptr;

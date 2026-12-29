@@ -1,8 +1,6 @@
 #ifndef OSRM_ENGINE_ALGORITHM_HPP
 #define OSRM_ENGINE_ALGORITHM_HPP
 
-#include <type_traits>
-
 namespace osrm::engine::routing_algorithms
 {
 
@@ -20,46 +18,6 @@ template <> inline const char *name<ch::Algorithm>() { return "CH"; }
 // Algorithm identifier
 template <typename AlgorithmT> const char *identifier();
 template <> inline const char *identifier<ch::Algorithm>() { return "ch"; }
-
-template <typename AlgorithmT> struct HasShortestPathSearch final : std::false_type
-{
-};
-template <typename AlgorithmT> struct HasDirectShortestPathSearch final : std::false_type
-{
-};
-template <typename AlgorithmT> struct HasManyToManySearch final : std::false_type
-{
-};
-template <typename AlgorithmT> struct SupportsDistanceAnnotationType final : std::false_type
-{
-};
-template <typename AlgorithmT> struct HasExcludeFlags final : std::false_type
-{
-};
-
-// Trait to mark supported routing algorithms
-template <typename AlgorithmT> struct IsRoutingAlgorithm final : std::false_type
-{
-};
-template <> struct IsRoutingAlgorithm<ch::Algorithm> final : std::true_type
-{
-};
-// Algorithms supported by Contraction Hierarchies
-template <> struct HasShortestPathSearch<ch::Algorithm> final : std::true_type
-{
-};
-template <> struct HasDirectShortestPathSearch<ch::Algorithm> final : std::true_type
-{
-};
-template <> struct HasManyToManySearch<ch::Algorithm> final : std::true_type
-{
-};
-template <> struct SupportsDistanceAnnotationType<ch::Algorithm> final : std::true_type
-{
-};
-template <> struct HasExcludeFlags<ch::Algorithm> final : std::true_type
-{
-};
 
 } // namespace osrm::engine::routing_algorithms
 

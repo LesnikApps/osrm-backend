@@ -26,13 +26,6 @@ Status TablePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithms,
                                   const api::TableParameters &params,
                                   osrm::engine::api::ResultT &result) const
 {
-    if (!algorithms.HasManyToManySearch())
-    {
-        return Error("NotImplemented",
-                     "Many to many search is not implemented for the chosen search algorithm.",
-                     result);
-    }
-
     BOOST_ASSERT(params.IsValid());
 
     if (!CheckAllCoordinates(params.coordinates))

@@ -23,41 +23,13 @@ constexpr double WORTH_REPLACING_METRES = 1.0;
 double metres(const util::Coordinate a, const util::Coordinate b)
 { return util::coordinate_calculation::greatCircleDistance(a, b); }
 
-/** Every area holding both coordinates, in an order that is a property of the data. */
-std::vector<extractor::AreaPolygonSegment> commonAreas(const datafacade::BaseDataFacade &facade,
-                                                       const util::Coordinate from,
-                                                       const util::Coordinate to)
+using Areas = std::vector<extractor::AreaPolygonSegment>;
+
+Areas sortedAreasAt(const datafacade::BaseDataFacade &facade, util::Coordinate coordinate)
 {
-    auto here = facade.GetOpenAreasAt(from);
-    if (here.empty())
-    {
-        return {};
-    }
-    const auto there = facade.GetOpenAreasAt(to);
-    if (there.empty())
-    {
-        return {};
-    }
-
-    // the r-tree hands them back in packing order, which is not a property of the input
-    std::sort(here.begin(),
-              here.end(),
-              [](const auto &lhs, const auto &rhs)
-              { return lhs.vertices_offset < rhs.vertices_offset; });
-
-    std::vector<extractor::AreaPolygonSegment> shared;
-    for (const auto &area : here)
-    {
-        if (std::any_of(there.begin(),
-                        there.end(),
-                        [&](const auto &other)
-                        { return other.vertices_offset == area.vertices_offset; }))
-        {
-            // a bounding box is not the area; geodesic_between checks containment properly
-            shared.push_back(area);
-        }
-    }
-    return shared;
+    auto areas = facade.GetOpenAreasAt(coordinate);
+    std::ranges::sort(areas, {}, &extractor::AreaPolygonSegment::vertices_offset);
+    return areas;
 }
 
 /**
@@ -74,10 +46,16 @@ std::vector<extractor::AreaPolygonSegment> commonAreas(const datafacade::BaseDat
 std::optional<std::pair<extractor::AreaPolygonSegment, Geodesic>>
 geodesicAcross(const datafacade::BaseDataFacade &facade,
                const util::Coordinate from,
-               const util::Coordinate to)
+               const util::Coordinate to,
+               const Areas &here,
+               const Areas &there)
 {
-    for (const auto &area : commonAreas(facade, from, to))
+    for (const auto &area : here)
     {
+        if (std::ranges::find(there,
+                              area.vertices_offset,
+                              &extractor::AreaPolygonSegment::vertices_offset) == there.end())
+            continue;
         const auto rings = facade.GetOpenAreaRings(area);
         auto geodesic =
             geodesic_between(facade.GetCheckSum(), area.vertices_offset, rings, from, to);
@@ -146,7 +124,10 @@ std::optional<LegGeodesic> findLegGeodesic(const datafacade::BaseDataFacade &fac
     if (!from.IsValid() || !to.IsValid())
         return std::nullopt;
 
-    auto answer = geodesicAcross(facade, from, to);
+    const auto here = sortedAreasAt(facade, from);
+    if (here.empty())
+        return std::nullopt;
+    auto answer = geodesicAcross(facade, from, to, here, facade.GetOpenAreasAt(to));
     if (!answer || answer->second.length < WORTH_REPLACING_METRES)
         return std::nullopt;
 
@@ -184,7 +165,7 @@ void useGeodesicWhereShorter(const datafacade::BaseDataFacade &facade,
                              InternalRouteResult &route,
                              const std::vector<PhantomNodeCandidates *> &waypoints)
 {
-    if (!route.is_valid())
+    if (!route.is_valid() || !facade.MayHaveOpenAreas())
     {
         return;
     }
@@ -346,25 +327,31 @@ void useGeodesicInTable(const datafacade::BaseDataFacade &facade,
 {
     const auto rows = sources.empty() ? coordinates.size() : sources.size();
     const auto columns = destinations.empty() ? coordinates.size() : destinations.size();
-    if (durations.size() != rows * columns)
+    if (durations.size() != rows * columns || !facade.MayHaveOpenAreas())
     {
         return;
     }
 
+    std::vector<Areas> destination_areas;
     for (std::size_t row = 0; row < rows; ++row)
     {
         const auto from = coordinates[sources.empty() ? row : sources[row]];
-        // one lookup for the whole row: a table over one plaza asks about the same area
-        // again and again
-        if (facade.GetOpenAreasAt(from).empty())
-        {
+        const auto here = sortedAreasAt(facade, from);
+        if (here.empty())
             continue;
+
+        if (destination_areas.empty())
+        {
+            destination_areas.reserve(columns);
+            for (std::size_t column = 0; column < columns; ++column)
+                destination_areas.push_back(facade.GetOpenAreasAt(
+                    coordinates[destinations.empty() ? column : destinations[column]]));
         }
 
         for (std::size_t column = 0; column < columns; ++column)
         {
             const auto to = coordinates[destinations.empty() ? column : destinations[column]];
-            const auto answer = geodesicAcross(facade, from, to);
+            const auto answer = geodesicAcross(facade, from, to, here, destination_areas[column]);
             if (!answer)
             {
                 continue;

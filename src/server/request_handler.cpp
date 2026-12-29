@@ -181,16 +181,13 @@ void RequestHandler::HandleRequest(const Request &current_request,
         std::string request_string;
         util::URIDecode(std::string(current_request.target()), request_string);
 
-        // Echo every incoming request as a single line at debug level (as on the GET-only code
-        // path before POST support). GET carries its full query in the URL; POST additionally
-        // gets its JSON body appended (compacted to one line) so both request types are echoed
-        // identically and can be replayed from the log alone. The access log below repeats this
-        // at info level, so keeping the echo at debug avoids logging every request body twice in
-        // a normal deployment.
-        util::Log(logDEBUG) << "[req][" << tid << "] " << request_string
-                            << (is_post && !util::LogPolicy::GetInstance().IsMute()
-                                    ? " " + CompactJsonForLog(current_request.body())
-                                    : std::string());
+        const auto &log_policy = util::LogPolicy::GetInstance();
+        if (!log_policy.IsMute() && log_policy.GetLevel() >= logDEBUG)
+        {
+            util::Log(logDEBUG) << "[req][" << tid << "] " << request_string
+                                << (is_post ? " " + CompactJsonForLog(current_request.body())
+                                            : std::string());
+        }
 
         ServiceHandler::ResultT result;
         bhttp::status response_status = bhttp::status::ok;
@@ -255,7 +252,8 @@ void RequestHandler::HandleRequest(const Request &current_request,
 
         SendResponse(result, current_reply, response_status);
 
-        if (!std::getenv("DISABLE_ACCESS_LOGGING"))
+        if (!log_policy.IsMute() && log_policy.GetLevel() >= logINFO &&
+            !std::getenv("DISABLE_ACCESS_LOGGING"))
         {
             TIMER_STOP(request_duration);
 
@@ -270,9 +268,8 @@ void RequestHandler::HandleRequest(const Request &current_request,
                         << request_string
                         // POST: append the JSON body (compacted to one line) so the request
                         // can be replayed from the log alone.
-                        << (is_post && !util::LogPolicy::GetInstance().IsMute()
-                                ? " " + CompactJsonForLog(current_request.body())
-                                : std::string());
+                        << (is_post ? " " + CompactJsonForLog(current_request.body())
+                                    : std::string());
         }
     }
     catch (const util::DisabledDatasetException &e)

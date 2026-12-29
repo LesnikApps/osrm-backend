@@ -48,11 +48,13 @@ class MockAreaFacade final : public MockBaseDataFacade
 {
   public:
     std::vector<MockArea> areas;
+    mutable std::size_t area_lookups = 0;
 
     /** Bounding boxes, as the r-tree gives them: a hit here is not containment. */
     std::vector<extractor::AreaPolygonSegment>
     GetOpenAreasAt(const util::Coordinate coordinate) const override
     {
+        ++area_lookups;
         std::vector<extractor::AreaPolygonSegment> found;
         for (const auto &area : areas)
         {

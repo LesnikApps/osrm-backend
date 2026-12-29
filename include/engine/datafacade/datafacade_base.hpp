@@ -116,6 +116,9 @@ class BaseDataFacade
 
     virtual std::vector<std::string> GetClasses(const extractor::ClassData class_data) const = 0;
 
+    // A facade with no area index can skip all per-waypoint area work.
+    virtual bool MayHaveOpenAreas() const { return true; }
+
     /**
      * @brief The meshed open areas whose bounding box contains the coordinate.
      *

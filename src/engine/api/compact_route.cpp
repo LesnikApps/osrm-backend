@@ -211,6 +211,8 @@ CompactRoute prepareCompactRoute(const datafacade::BaseDataFacade &facade,
                                  std::vector<PhantomNodeCandidates> &candidates)
 {
     CompactRoute route{std::move(packed), {}};
+    if (!facade.MayHaveOpenAreas())
+        return route;
     const auto count = route.packed.legs.size();
     const auto area_leg = [&](std::size_t i) -> CompactRoute::AreaLeg &
     {

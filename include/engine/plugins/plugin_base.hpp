@@ -50,19 +50,13 @@ class BasePlugin
             return true;
         }
 
-        if (!algorithms.HasExcludeFlags() && !params.exclude.empty())
-        {
-            Error("NotImplemented", "This algorithm does not support exclude flags.", result);
-            return false;
-        }
-        if (algorithms.HasExcludeFlags() && !params.exclude.empty())
+        if (!params.exclude.empty())
         {
             Error("InvalidValue", "Exclude flag combination is not supported.", result);
             return false;
         }
 
-        BOOST_ASSERT_MSG(false,
-                         "There are only two reasons why the algorithm interface can be invalid.");
+        BOOST_ASSERT_MSG(false, "Missing default CH facade.");
         return false;
     }
 

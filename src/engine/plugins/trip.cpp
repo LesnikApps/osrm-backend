@@ -157,19 +157,6 @@ Status TripPlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithms,
                                  const api::TripParameters &parameters,
                                  osrm::engine::api::ResultT &result) const
 {
-    if (!parameters.order_only && !algorithms.HasShortestPathSearch())
-    {
-        return Error("NotImplemented",
-                     "Shortest path search is not implemented for the chosen search algorithm.",
-                     result);
-    }
-    if (!algorithms.HasManyToManySearch())
-    {
-        return Error("NotImplemented",
-                     "Many to many search is not implemented for the chosen search algorithm.",
-                     result);
-    }
-
     BOOST_ASSERT(parameters.IsValid());
     const auto number_of_locations = parameters.coordinates.size();
 

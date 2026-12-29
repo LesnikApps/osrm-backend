@@ -63,6 +63,23 @@ BOOST_AUTO_TEST_CASE(rewrites_a_cell_with_both_ends_on_one_plaza)
     BOOST_CHECK_EQUAL(cell_between(facade, from, to), straight_line(from, to, 1.4));
 }
 
+BOOST_AUTO_TEST_CASE(looks_up_area_candidates_once_per_matrix_row_and_column)
+{
+    MockAreaFacade facade;
+    facade.areas.push_back(mock_square(0, 1000, 0));
+    forget_cached_geodesics();
+    const std::vector coordinates{at(200, 200), at(400, 400), at(700, 700), at(2000, 2000)};
+    const std::vector<std::size_t> sources{1, 0}, destinations{2, 3};
+    std::vector<EdgeDuration> durations(4, UNTOUCHED);
+    std::vector<EdgeDistance> distances;
+    useGeodesicInTable(facade, coordinates, sources, destinations, durations, distances);
+    BOOST_CHECK_EQUAL(facade.area_lookups, sources.size() + destinations.size());
+    BOOST_CHECK_EQUAL(durations[0], straight_line(coordinates[1], coordinates[2], 1.4));
+    BOOST_CHECK_EQUAL(durations[2], straight_line(coordinates[0], coordinates[2], 1.4));
+    BOOST_CHECK_EQUAL(durations[1], UNTOUCHED);
+    BOOST_CHECK_EQUAL(durations[3], UNTOUCHED);
+}
+
 // Two coordinates with no area between them are left to the search.
 BOOST_AUTO_TEST_CASE(leaves_a_cell_that_touches_no_area)
 {

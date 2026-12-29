@@ -340,22 +340,6 @@ inline auto make_intersection_bearings_view(const SharedDataIndex &index, const 
 inline auto make_entry_classes_view(const SharedDataIndex &index, const std::string &name)
 { return make_vector_view<util::guidance::EntryClass>(index, name); }
 
-inline auto make_contracted_metric_view(const SharedDataIndex &index, const std::string &name)
-{
-    auto node_list = make_vector_view<contractor::QueryGraphView::NodeArrayEntry>(
-        index, name + "/contracted_graph/node_array");
-    auto edge_list = make_vector_view<contractor::QueryGraphView::EdgeArrayEntry>(
-        index, name + "/contracted_graph/edge_array");
-
-    std::vector<util::vector_view<bool>> edge_filter;
-    index.List(name + "/exclude",
-               osrm::util::make_function_output_iterator(
-                   [&](const auto &filter_name)
-                   { edge_filter.push_back(make_vector_view<bool>(index, filter_name)); }));
-
-    return contractor::ContractedMetricView{{node_list, edge_list}, std::move(edge_filter)};
-}
-
 inline auto make_timestamp_view(const SharedDataIndex &index, const std::string &name)
 { return std::string_view(index.GetBlockPtr<char>(name), index.GetBlockEntries(name)); }
 

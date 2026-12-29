@@ -8,6 +8,138 @@ another 164.20 MiB. The combined graph payload fell from 3,775,863,052 to
 3,481,532,720 bytes, a **7.8% reduction**. These measurements exclude the
 manifests. The original releases remain intact.
 
+## Follow-up at `ec4a742ff`
+
+The Rust client at `dudelka-frontend@85fd759c` still requests compact Route and
+fixed-endpoint, order-only Trip in `server-rust/src/routing.rs`. Its Compose
+configuration also supports RQL for Ural and Auvergne, using the same regional
+directories as the routers. RQL at `9ee191a` has direct archive readers in
+addition to its OSRM facade. The workload scope below comes from those sources.
+
+### Regional storage
+
+The smallest change worth prototyping is the representation of OSM node IDs.
+All **41,446,753 IDs** in the three local fixtures were ordered. The current
+[40-bit representation](../include/extractor/packed_osm_ids.hpp) repeats high
+bits across nearby entries. Storing one base per 128 entries and packing each
+offset from the base brings the ID payload from **197.63 to 75.89 MiB** while
+preserving every ID. Nearest, Route node annotations and RQL can keep returning
+the original values.
+
+| Potential payload reduction (MiB) | Ural | Auvergne | Alps | Total |
+| --- | ---: | ---: | ---: | ---: |
+| OSM node IDs in `.nbg_nodes` | 19.83 | 25.23 | 76.68 | **121.74** |
+| First-edge offsets in `.hsgr` | 10.08 | 7.04 | 18.79 | **35.91** |
+| Geometry start offsets in `.geometry` | 5.06 | 3.37 | 9.00 | **17.43** |
+| Adaptive cost descriptors in `.geometry` | 5.81 | 4.03 | 10.74 | **20.58** |
+
+For the first three rows, an isolated Linux C++ check read every entry in
+`build/redundancy-check/linux/{ural,auvergne,alps}`, ran the repository's
+[block encoder](../include/util/block_delta_encoding.hpp) and compared every
+[decoded value](../include/util/block_delta.hpp) with the original. Sizes
+include block headers and the decoder's trailing word. For the last row, all
+7,193,009 geometry descriptors had a single shared cost stream. Their stored
+length equalled the difference between adjacent geometry offsets minus one.
+A separate check reconstructed every 64-bit descriptor from a 32-bit bit
+offset, one metadata byte and the geometry index, retaining the final trailer.
+The [general encoder](../include/extractor/segment_cost_encoding.hpp) also
+supports geometries with distinct directional costs.
+
+Together these amount to **195.67 MiB** across the three fixtures, additional
+to the earlier R-tree and packaging changes. These are uncompressed column
+sizes before archive metadata and padding. No candidate router, latency or
+resident-memory measurement was part of this follow-up.
+
+Prototype the ID column first, retaining a reader for existing graphs and a
+packed fallback when smaller. RQL's `tools/build_semantic.py` and
+`tools/certificate_archive.py` read the five-byte IDs directly, and the
+semantic catalog records checksums of the graph files. Update those readers
+and regenerate affected release metadata together. Compare Nearest node
+pairs, Route node annotations and RQL outputs on the same graph. Leave CH and
+geometry offsets for a separate experiment. Those arrays sit on the routing
+and snapping paths, and RQL's `osrm/network.hpp` directly maps the CH offsets.
+Measure single-worker CPU and p95 on compact Route, both smart snaps and Trip
+before adopting either offset encoding.
+
+### Work that can be removed without a graph migration
+
+- **Per-request access logs.** All three router services in the frontend's
+  `docker-compose.yml` use Docker's `none` logging driver. The router still
+  collects headers, formats the time and address, and logs the request at
+  INFO unless `DISABLE_ACCESS_LOGGING` is set. Set it on those three services
+  to skip the work. The separate error and warning paths remain available
+  when the router runs with a logging destination.
+  [HTTP handler](../src/server/request_handler.cpp#L258)
+- **CH capability checks.** CH is the only algorithm instantiated and all
+  five capability traits are true. Route, Table and Trip still dispatch
+  through virtual capability methods and carry unsupported-algorithm branches.
+  Remove the constant checks while preserving invalid-facade and unsupported
+  request-option handling, particularly invalid `exclude` values. The native
+  C++ service entry points can remain intact.
+  [Traits](../include/engine/algorithm.hpp) · [Dispatch](../include/engine/routing_algorithms.hpp) · [Exclusion handling](../include/engine/plugins/plugin_base.hpp#L45)
+- **Open-area matrix lookups.** For a source with candidate areas, the table
+  code queries the source once for the row, then queries it again for each
+  destination through `geodesicAcross`. Cache candidate areas by coordinate
+  within the request and retain the polygon containment and deterministic
+  ordering checks. This affects area-enabled data. The three measured regional
+  bundles contain no open-area sidecars.
+  [Matrix loop](../src/engine/area_route.cpp#L340) · [Candidate lookup](../src/engine/area_route.cpp#L27)
+
+The offline customizer is already excluded from the Docker build's target
+list. The native archive tests exercise the cell-metric view, the partitioner
+uses the partition to compute the CH permutation before its `ch_only` return,
+and the CH contractor links the updater. The frontend build script still has
+an explicit `-WithMld` branch that invokes `osrm-customize`, which the default
+tools image does not ship. Retiring that optional workflow is a separate
+decision with no production image saving. A narrower cleanup is
+`make_contracted_metric_view`, for which the source search found no caller in
+the clone or RQL. The live CH facade calls `make_query_graph_view`.
+[Build targets](../docker/Dockerfile-debian) · [Partitioning](../src/partitioner/partitioner.cpp) · [View factories](../include/storage/view_factory.hpp#L343)
+
+### Implementation and latency checks
+
+The router now skips area processing on graphs without an area index. On
+area-enabled graphs it reuses the source candidates for each matrix row and
+the destination candidates across rows. CH plugins directly use their
+supported searches. Exclude-class validation still runs. The unused
+contracted-metric factory was removed. The three frontend Compose routers
+set `DISABLE_ACCESS_LOGGING=1`, and the handler checks the log level before
+formatting a request.
+
+The baseline was `ec4a742ff` with its original Compose logging configuration.
+Both routers used Linux Release builds with GCC, LTO, Cascade Lake tuning,
+direct mmap, guidance details disabled, and one pinned worker. Both wrote
+stdout to a sink. Ten alternating rounds on each regional graph exercised
+32 deterministic coordinate sets. CPU is summed router-thread execution time
+per measured request. The table shows medians across rounds for compact Route,
+both smart-snap modes and fixed-endpoint order-only Trip.
+
+| Region | CPU ms/request, before → after | p50 ms, before → after | p95 ms, before → after |
+| --- | ---: | ---: | ---: |
+| Ural | 2.857 → 2.815 | 2.517 → 2.478 | 5.162 → 5.050 |
+| Auvergne | 1.851 → 1.830 | 1.692 → 1.630 | 3.232 → 3.185 |
+| Alps | 0.903 → 0.884 | 0.804 → 0.782 | 2.026 → 1.988 |
+
+These runs also included Nearest, Route with node annotations and Table with
+both metrics. All 36,960 measured responses matched the baseline by hash.
+Auvergne's diagnostic p95 moved from 3.384 to 3.394 ms in the initial run.
+A longer, 12-round check of that workload alone matched all 25,344 responses
+and measured 3.214 → 3.196 ms p95 and 1.188 → 1.171 CPU ms/request. On the
+smoke fixture with a plaza and a hole, eight alternating rounds with logging
+disabled on both routers matched another 4,224 responses. The area workload
+used 0.367 → 0.354 CPU ms/request and 0.663 → 0.634 ms p95.
+
+The graph layouts remain at the baseline format. The existing block encoder
+raised cache-hot OSM ID lookup cost from approximately 0.96–0.97 to
+1.31–1.33 ns. It also slowed adjacent CH and geometry offset reads. The
+five-byte geometry descriptor took longer to decode in both cache-hot and
+region-wide random reads. An alternative using 32-bit offsets and a 64-bit
+base per 512 IDs saved 38.90 MiB on the fixtures and made isolated ID lookups
+faster. Eight alternating rounds on the same router and both layouts gave
+mixed HTTP results. On the Alps, median latency for Nearest and node-annotated
+Route moved from 0.235 to 0.244 ms. The measurements did not establish the
+requested latency condition for a format migration.
+
 ## What the application uses
 
 In the adjacent frontend repository, `server-rust/src/routing.rs` lines 407–510
