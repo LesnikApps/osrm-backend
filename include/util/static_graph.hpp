@@ -219,16 +219,46 @@ class StaticGraph
      * `SPECIAL_EDGEID` if no
      *   matching edge is found.
      */
-    template <typename FilterFunction>
+    template <bool TargetsSorted = false, typename FilterFunction>
     EdgeIterator
     FindSmallestEdge(const NodeIterator from, const NodeIterator to, FilterFunction &&filter) const
     {
         static_assert(traits::HasDataMember<EdgeArrayEntry>,
                       "Filtering on .data not possible without .data member attribute");
 
+        const auto begin = BeginEdges(from);
+        const auto end = EndEdges(from);
+        if constexpr (TargetsSorted && !requires { EdgeDataT::SupportsPackedRecords; })
+        {
+            const auto *entries = edge_array.data();
+            const auto *first = entries + begin;
+            const auto *last = entries + end;
+            if (end - begin >= 12) [[unlikely]]
+            {
+                first = std::lower_bound(first,
+                                         last,
+                                         to,
+                                         [](const auto &edge, auto target)
+                                         { return edge.target < target; });
+            }
+            const EdgeArrayEntry *smallest_edge = nullptr;
+            EdgeWeight smallest_weight = INVALID_EDGE_WEIGHT;
+            for (auto edge = first; edge != last; ++edge)
+            {
+                if (edge->target == to && edge->data.weight < smallest_weight &&
+                    std::forward<FilterFunction>(filter)(edge->data))
+                {
+                    smallest_edge = edge;
+                    smallest_weight = edge->data.weight;
+                }
+            }
+            return smallest_edge ? static_cast<EdgeIterator>(smallest_edge - entries)
+                                 : SPECIAL_EDGEID;
+        }
+
         EdgeIterator smallest_edge = SPECIAL_EDGEID;
         EdgeWeight smallest_weight = INVALID_EDGE_WEIGHT;
-        for (auto edge : GetAdjacentEdgeRange(from))
+        for (auto edge : irange(begin, end))
         {
             if (GetTarget(edge) != to)
                 continue;

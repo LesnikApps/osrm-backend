@@ -60,8 +60,20 @@ struct Bucket
     NodeID middle_node;
     unsigned column_index;
     EdgeWeight weight;
+#ifndef DUDELKA_CH_MMAP_ONLY
     EdgeDuration duration;
+#endif
     EdgeWeight approach;
+
+    EdgeDuration getDuration() const
+    {
+#ifdef DUDELKA_CH_MMAP_ONLY
+        // The duration-only graph and its snapped endpoints use the same metric.
+        return alias_cast<EdgeDuration>(weight);
+#else
+        return duration;
+#endif
+    }
 };
 
 struct DistanceBucket : Bucket
@@ -219,7 +231,7 @@ void forwardRoutingStep(
         auto &current_weight = row_weights[bucket.column_index];
         auto &current_duration = durations_table[entry];
         auto new_weight = heap_node.weight + bucket.weight;
-        const auto new_duration = heap_node.data.duration + bucket.duration;
+        const auto new_duration = heap_node.data.duration + bucket.getDuration();
 
         // A downstream source on the same edge-based node needs a loop. Subtract the
         // walks into open areas to test the graph weight independently of those walks.
@@ -272,8 +284,11 @@ void backwardRoutingStep(const CHGraphFacade &facade,
     const Bucket bucket{heap_node.node,
                         column_index,
                         heap_node.weight,
+#ifndef DUDELKA_CH_MMAP_ONLY
                         heap_node.data.duration,
+#endif
                         heap_node.data.approach};
+    BOOST_ASSERT(heap_node.data.duration == bucket.getDuration());
     if constexpr (CALCULATE_DISTANCE)
         search_space_with_buckets.emplace_back(bucket, query_heap.distances[storage_index]);
     else

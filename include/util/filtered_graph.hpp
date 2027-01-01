@@ -87,7 +87,7 @@ class FilteredGraphImpl<util::StaticGraph<EdgeDataT, Ownership>, Ownership>
         return SPECIAL_EDGEID;
     }
 
-    template <typename FilterFunction>
+    template <bool TargetsSorted = false, typename FilterFunction>
     EdgeIterator
     FindSmallestEdge(const NodeIterator from, const NodeIterator to, FilterFunction &&filter) const
     {
@@ -95,7 +95,7 @@ class FilteredGraphImpl<util::StaticGraph<EdgeDataT, Ownership>, Ownership>
                       "Filtering on .data not possible without .data member attribute");
 
         if (m_all_edges_enabled)
-            return graph.FindSmallestEdge(from, to, filter);
+            return graph.template FindSmallestEdge<TargetsSorted>(from, to, filter);
 
         EdgeIterator smallest_edge = SPECIAL_EDGEID;
         EdgeWeight smallest_weight = INVALID_EDGE_WEIGHT;

@@ -41,6 +41,8 @@ BOOST_AUTO_TEST_CASE(packed_filters_keep_order_and_ignore_padding)
     BOOST_CHECK_EQUAL(unfiltered.GetOutDegree(1), 0);
     BOOST_CHECK_EQUAL(unfiltered.FindEdge(0, 1), 63);
     BOOST_CHECK_EQUAL(unfiltered.FindSmallestEdge(0, 1, forward), 64);
+    BOOST_CHECK_EQUAL(unfiltered.FindSmallestEdge<true>(0, 1, forward), 64);
+    BOOST_CHECK_EQUAL(unfiltered.FindSmallestEdge<true>(0, 2, forward), SPECIAL_EDGEID);
 
     std::array<Word, 2> filtered_words{words[0], 2};
     const util::vector_view<bool> partial(filtered_words.data(), edges.size());
@@ -48,6 +50,7 @@ BOOST_AUTO_TEST_CASE(packed_filters_keep_order_and_ignore_padding)
     const util::FilteredGraphView<Graph> filtered(graph, partial);
     BOOST_CHECK_EQUAL(filtered.GetOutDegree(0), 65);
     BOOST_CHECK_EQUAL(filtered.FindSmallestEdge(0, 1, forward), 65);
+    BOOST_CHECK_EQUAL(filtered.FindSmallestEdge<true>(0, 1, forward), 65);
     const auto adjacent = filtered.GetAdjacentEdgeRange(0);
     const std::vector<EdgeID> edge_ids(adjacent.begin(), adjacent.end());
     BOOST_REQUIRE_EQUAL(edge_ids.size(), 65);

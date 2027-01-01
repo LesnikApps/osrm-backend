@@ -94,13 +94,13 @@ The core is the set of nodes not (yet) contracted.
 
 namespace osrm::contractor
 {
-using CLOCK = std::chrono::high_resolution_clock;
+using CLOCK = std::chrono::steady_clock;
 
 #define TIMER_DECLARE(_X)                                                                          \
     auto _X##_start = CLOCK::now();                                                                \
-    auto _X##_duration = CLOCK::now() - CLOCK::now();
+    auto _X##_duration = CLOCK::duration::zero();
 #define TIMER_START(_X) _X##_start = CLOCK::now()
-#define TIMER_STOP(_X) _X##_duration = (CLOCK::now() - _X##_start)
+#define TIMER_STOP(_X) _X##_duration += (CLOCK::now() - _X##_start)
 #define TIMER_MSEC(_X)                                                                             \
     std::fixed << std::setprecision(2)                                                             \
                << (0.000001 *                                                                      \

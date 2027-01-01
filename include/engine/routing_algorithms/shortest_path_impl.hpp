@@ -215,6 +215,7 @@ shortestPathWithWaypointUTurns(SearchEngineData<Algorithm> &engine_working_data,
 {
 
     EdgeWeight total_weight = {0};
+    EdgeWeight leg_weight = INVALID_EDGE_WEIGHT;
     std::vector<NodeID> total_packed_path;
     std::vector<std::size_t> packed_leg_begin;
 
@@ -228,7 +229,6 @@ shortestPathWithWaypointUTurns(SearchEngineData<Algorithm> &engine_working_data,
         PhantomEndpointCandidates search_candidates{waypoint_candidates[i],
                                                     waypoint_candidates[i + 1]};
         std::vector<NodeID> packed_leg;
-        EdgeWeight leg_weight = INVALID_EDGE_WEIGHT;
 
         // We have a valid path up to this leg
         BOOST_ASSERT(total_weight != INVALID_EDGE_WEIGHT);
@@ -255,11 +255,13 @@ shortestPathWithWaypointUTurns(SearchEngineData<Algorithm> &engine_working_data,
 
     std::vector<std::size_t> sequential_indices(packed_leg_begin.size() - 1);
     std::iota(sequential_indices.begin(), sequential_indices.end(), 0);
-    return constructPackedRoute(waypoint_candidates,
-                                sequential_indices,
-                                std::move(total_packed_path),
-                                packed_leg_begin,
-                                total_weight);
+    auto route = constructPackedRoute(waypoint_candidates,
+                                      sequential_indices,
+                                      std::move(total_packed_path),
+                                      packed_leg_begin,
+                                      total_weight);
+    route.last_leg_weight = leg_weight;
+    return route;
 }
 
 struct leg_connections

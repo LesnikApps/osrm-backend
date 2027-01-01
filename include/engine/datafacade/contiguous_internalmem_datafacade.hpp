@@ -134,7 +134,15 @@ class ContiguousInternalMemoryAlgorithmDataFacade<CH> : public datafacade::Algor
     EdgeID FindSmallestEdge(const NodeID edge_based_node_from,
                             const NodeID edge_based_node_to,
                             util::FunctionRef<bool(const EdgeData &)> filter) const override final
-    { return m_query_graph.FindSmallestEdge(edge_based_node_from, edge_based_node_to, filter); }
+    {
+#ifdef DUDELKA_CH_MMAP_ONLY
+        // The duration-only contractor writes adjacency lists sorted by target.
+        return m_query_graph.FindSmallestEdge<true>(
+            edge_based_node_from, edge_based_node_to, filter);
+#else
+        return m_query_graph.FindSmallestEdge(edge_based_node_from, edge_based_node_to, filter);
+#endif
+    }
 };
 
 /**

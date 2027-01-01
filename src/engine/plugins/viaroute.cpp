@@ -240,23 +240,34 @@ Status ViaRoutePlugin::HandleRequest(const RoutingAlgorithmsInterface &algorithm
                             const auto &last = phantom_node_pairs.back();
                             if (last.first.empty())
                                 continue;
+                            bool reused_prefix = false;
                             if (independent)
                             {
-                                // Only promising endpoints need a full route reconstruction.
                                 const auto &previous = phantom_node_pairs[coordinates.size() - 2];
                                 std::vector<PhantomNodeCandidates> tail;
                                 tail.reserve(2);
                                 tail.push_back(previous.second.empty() ? previous.first
                                                                        : previous.second);
                                 tail.push_back(last.second.empty() ? last.first : last.second);
-                                const auto leg = run_search(tail);
+                                auto leg = run_search(tail);
                                 if (!leg.is_valid())
                                     continue;
                                 const auto score = initial.Prefix + duration(leg).Total;
                                 if (score > threshold || score >= best)
                                     continue;
+                                // With independent legs and no area adjustments the full search
+                                // would select the same prefix and the tail we already scored.
+                                if (route.area_legs.empty() && leg.area_legs.empty())
+                                {
+                                    if (!route.packed.replaceLastLeg(std::move(leg.packed)))
+                                        continue;
+
+                                    snapped_phantoms.back() = std::move(tail.back());
+                                    best = score;
+                                    reused_prefix = true;
+                                }
                             }
-                            if (use_trial(phantom_node_pairs))
+                            if (reused_prefix || use_trial(phantom_node_pairs))
                             {
                                 if (adjusted_coordinates.empty())
                                     adjusted_coordinates = coordinates;
