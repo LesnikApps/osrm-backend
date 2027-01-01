@@ -61,6 +61,7 @@ osrm-extract <input.osm/.osm.bz2/.osm.pbf> [options]
 | `--location-dependent-data <file>` | | | GeoJSON files containing location-dependent data (e.g. speed limits by region). Repeatable. |
 | `--disable-location-cache` | | | Disable the internal node-location cache used for location-dependent data lookups. |
 | `--dump-nbg-graph` | | | Write the raw node-based graph to the `.osrm` file for debugging. |
+| `--skip-turn-lookup` | | | Skip the turn lookup index used by `--turn-penalty-file`. Static CH builds and RQL can use the resulting data. |
 
 ---
 

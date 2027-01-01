@@ -483,6 +483,7 @@ void EdgeBasedGraphFactory::GenerateEdgeExpandedEdges(
     // FIXME these need to be tuned in pre-allocated size
     std::vector<TurnPenalty> turn_weight_penalties;
     std::vector<TurnPenalty> turn_duration_penalties;
+    const bool build_turn_lookup = !turn_penalties_index_filename.empty();
     RecordSpool<lookup::TurnIndexBlock> turn_penalties_index{
         std::filesystem::path(turn_penalties_index_filename).parent_path()};
 
@@ -524,7 +525,8 @@ void EdgeBasedGraphFactory::GenerateEdgeExpandedEdges(
             m_edge_based_edge_list.append(edge);
             turn_weight_penalties.push_back(edge_with_data.turn_weight_penalty);
             turn_duration_penalties.push_back(edge_with_data.turn_duration_penalty);
-            turn_penalties_index.append(edge_with_data.turn_index);
+            if (build_turn_lookup)
+                turn_penalties_index.append(edge_with_data.turn_index);
         };
 
         struct EdgesPipelineBuffer
@@ -578,7 +580,7 @@ void EdgeBasedGraphFactory::GenerateEdgeExpandedEdges(
         // turn
         // Generate edges for either artificial nodes or the main graph
         const auto generate_edge =
-            [this, &scripting_environment, weight_multiplier](
+            [this, &scripting_environment, weight_multiplier, build_turn_lookup](
                 // what nodes will be used? In most cases this will be the id
                 // stored in the edge_data. In case of duplicated nodes (e.g.
                 // due to via-way restrictions), one/both of these might
@@ -689,27 +691,19 @@ void EdgeBasedGraphFactory::GenerateEdgeExpandedEdges(
                                              true,
                                              false};
 
-            // We write out the mapping between the edge-expanded edges and the original nodes.
-            // Since each edge represents a possible maneuver, external programs can use this to
-            // quickly perform updates to edge weights in order to penalize certain turns.
-
-            // If this edge is 'trivial' -- where the compressed edge corresponds exactly to an
-            // original OSM segment -- we can pull the turn's preceding node ID directly with
-            // `node_along_road_entering`;
-            // otherwise, we need to look up the node immediately preceding the turn from the
-            // compressed edge container.
-            auto entering = m_compressed_edge_container.getGeometryNodes(node_based_edge_from,
-                                                                         edge_data1.geometry_id);
-            BOOST_ASSERT(!entering.empty());
-            const auto from_node =
-                entering.size() == 1 ? node_along_road_entering : entering[entering.size() - 2];
-
-            auto exiting = m_compressed_edge_container.getGeometryNodes(node_based_edge_to,
-                                                                        edge_data2.geometry_id);
-            BOOST_ASSERT(!exiting.empty());
-            const auto to_node = exiting.front();
-
-            lookup::TurnIndexBlock turn_index_block = {from_node, intersection_node, to_node};
+            lookup::TurnIndexBlock turn_index_block{};
+            if (build_turn_lookup)
+            {
+                // CSV turn updates refer to the original nodes directly adjacent to the turn.
+                const auto entering = m_compressed_edge_container.getGeometryNodes(
+                    node_based_edge_from, edge_data1.geometry_id);
+                const auto exiting = m_compressed_edge_container.getGeometryNodes(
+                    node_based_edge_to, edge_data2.geometry_id);
+                BOOST_ASSERT(!entering.empty() && !exiting.empty());
+                const auto from_node =
+                    entering.size() == 1 ? node_along_road_entering : entering[entering.size() - 2];
+                turn_index_block = {from_node, intersection_node, exiting.front()};
+            }
 
             // insert data into the designated buffer
             return EdgeWithData{
@@ -1272,11 +1266,14 @@ void EdgeBasedGraphFactory::GenerateEdgeExpandedEdges(
                                                    indexed_conditionals);
 
     // write weight penalties per turn
-    BOOST_ASSERT(turn_weight_penalties.size() == turn_duration_penalties.size() &&
-                 turn_weight_penalties.size() == turn_penalties_index.size());
+    BOOST_ASSERT(turn_weight_penalties.size() == turn_duration_penalties.size());
     files::writeTurnWeightPenalty(turn_weight_penalties_filename, turn_weight_penalties);
     files::writeTurnDurationPenalty(turn_duration_penalties_filename, turn_duration_penalties);
-    files::writeTurnPenaltiesIndex(turn_penalties_index_filename, turn_penalties_index);
+    if (build_turn_lookup)
+    {
+        BOOST_ASSERT(turn_weight_penalties.size() == turn_penalties_index.size());
+        files::writeTurnPenaltiesIndex(turn_penalties_index_filename, turn_penalties_index);
+    }
 
     util::Log() << "Generated " << m_edge_based_node_segments.size() << " edge based node segments";
     util::Log() << "Node-based graph contains " << node_based_edge_counter << " edges";

@@ -128,10 +128,7 @@ int Contractor::Run()
     TIMER_START(preparing);
 
     {
-        util::Log() << "Reading node weights.";
         std::vector<EdgeWeight> node_weights;
-        extractor::files::readEdgeBasedNodeWeights(config.GetPath(".osrm.enw"), node_weights);
-        util::Log() << "Done reading node weights.";
 
         util::Log() << "Loading edge-expanded graph representation";
 

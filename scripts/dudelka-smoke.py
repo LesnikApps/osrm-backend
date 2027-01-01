@@ -127,6 +127,27 @@ def run_smoke(tools, runtime):
                  "/data/tiny.osrm"], capture_output=True, text=True, timeout=20)
             assert incompatible.returncode != 0 and "identical turn weights and durations" in (
                 incompatible.stdout + incompatible.stderr), (incompatible.stdout, incompatible.stderr)
+
+        # A static build can skip the CSV lookup while keeping identical graph bytes.
+        lean_lookup = Path(tmp) / "lean.osrm.turn_penalties_index"
+        lean_lookup.write_bytes(b"old lookup")
+        docker("run", "--rm", "-v", mount, tools, "osrm-extract", "-t", "1",
+               "--small-component-size", "0", "--skip-turn-lookup", "-p", "/data/foot_area.lua",
+               "-o", "/data/lean", "/data/tiny.osm")
+        assert not lean_lookup.exists()
+        docker("run", "--rm", "-v", mount, tools, "osrm-partition",
+               "--ch-only", "-t", "1", "/data/lean.osrm")
+        docker("run", "--rm", "-v", mount, tools, "osrm-contract", "-t", "1", "/data/lean.osrm")
+        for suffix in ("ebg", "ebg_nodes", "edges", "fileIndex", "geometry", "hsgr", "nbg_nodes"):
+            assert (Path(tmp) / f"lean.osrm.{suffix}").read_bytes() == (
+                Path(tmp) / f"tiny.osrm.{suffix}").read_bytes(), suffix
+
+        no_lookup = subprocess.run(
+            ["docker", "run", "--rm", "-v", mount, tools, "osrm-contract", "-t", "1",
+             "--turn-penalty-file", "/data/incompatible.csv", "/data/lean.osrm"],
+            capture_output=True, text=True, timeout=20)
+        assert no_lookup.returncode and "Turn penalty CSV updates require" in (
+            no_lookup.stdout + no_lookup.stderr)
         query = Path(tmp) / "query"
         package(Path(tmp) / "tiny.osrm", query, guidance=True)
         mount = str(query.resolve()) + ":/data"

@@ -68,11 +68,15 @@ return_code parseArguments(int argc,
             ->implicit_value(true)
             ->default_value(false),
         "Save conditional restrictions found during extraction to disk for use "
-        "during contraction")("location-dependent-data",
-                              boost::program_options::value<std::vector<std::filesystem::path>>(
-                                  &extractor_config.location_dependent_data_paths)
-                                  ->composing(),
-                              "GeoJSON files with location-dependent data")(
+        "during contraction")(
+        "skip-turn-lookup",
+        boost::program_options::bool_switch(&extractor_config.skip_turn_lookup),
+        "Skip the lookup file used by turn penalty CSV updates")(
+        "location-dependent-data",
+        boost::program_options::value<std::vector<std::filesystem::path>>(
+            &extractor_config.location_dependent_data_paths)
+            ->composing(),
+        "GeoJSON files with location-dependent data")(
         "disable-location-cache",
         boost::program_options::bool_switch(&extractor_config.use_locations_cache)
             ->implicit_value(false)

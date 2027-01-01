@@ -265,6 +265,9 @@ void ContractNode(const ContractorGraph &graph,
             }
         }
 
+        if (number_of_targets == 0)
+            continue;
+
         // Look for paths around the node that are shorter than the way through the
         // node. If we find any we don't have to insert a shortcut.  This is a
         // one-to-many search.
@@ -543,8 +546,12 @@ bool IsNodeIndependent(const ContractorGraph &graph,
     const float priority = priorities[v];
     BOOST_ASSERT(priority >= 0);
 
-    for (const NodeID hop1 : GetNeighbours(graph, v))
+    for (auto edge : graph.GetAdjacentEdgeRange(v))
     {
+        const NodeID hop1 = graph.GetTarget(edge);
+        if (hop1 == v)
+            continue;
+
         // 1 hop away
         const float hop1_priority = priorities[hop1];
         BOOST_ASSERT(hop1_priority >= 0);
@@ -554,10 +561,10 @@ bool IsNodeIndependent(const ContractorGraph &graph,
             return false;
         }
 
-        for (auto e : graph.GetAdjacentEdgeRange(hop1))
+        for (auto second_edge : graph.GetAdjacentEdgeRange(hop1))
         {
             // 2 hops away
-            const NodeID hop2 = graph.GetTarget(e);
+            const NodeID hop2 = graph.GetTarget(second_edge);
             // it is cheaper to evaluate a node twice than to do an expensive test here
             if (hop2 == v)
                 continue;

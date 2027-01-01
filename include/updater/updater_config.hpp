@@ -45,7 +45,6 @@ struct UpdaterConfig final : storage::IOConfig
                     ".osrm.ebg",
                     ".osrm.turn_weight_penalties",
                     ".osrm.turn_duration_penalties",
-                    ".osrm.turn_penalties_index",
                     ".osrm.nbg_nodes",
                     ".osrm.ebg_nodes",
                     ".osrm.geometry",
@@ -53,7 +52,7 @@ struct UpdaterConfig final : storage::IOConfig
                     ".osrm.properties",
                     ".osrm.restrictions",
                     ".osrm.enw"},
-                   {},
+                   {".osrm.turn_penalties_index"},
                    {".osrm.datasource_names"}),
           valid_now(0)
     {

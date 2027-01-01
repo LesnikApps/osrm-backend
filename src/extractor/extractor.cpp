@@ -227,6 +227,8 @@ int Extractor::run(ScriptingEnvironment &scripting_environment)
 {
     storage::requireMutableDataset(config.base_path);
     storage::invalidateQueryData(config.base_path);
+    if (config.skip_turn_lookup)
+        std::filesystem::remove(config.GetPath(".osrm.turn_penalties_index"));
     util::LogPolicy::GetInstance().Unmute();
 
     const unsigned recommended_num_threads = std::thread::hardware_concurrency();
@@ -1017,7 +1019,9 @@ EdgeID Extractor::BuildEdgeExpandedGraph(
         edge_based_graph_factory.Run(scripting_environment,
                                      config.GetPath(".osrm.turn_weight_penalties").string(),
                                      config.GetPath(".osrm.turn_duration_penalties").string(),
-                                     config.GetPath(".osrm.turn_penalties_index").string(),
+                                     config.skip_turn_lookup
+                                         ? std::string{}
+                                         : config.GetPath(".osrm.turn_penalties_index").string(),
                                      config.GetPath(".osrm.cnbg_to_ebg").string(),
                                      config.GetPath(".osrm.restrictions").string(),
                                      config.GetPath(".osrm.maneuver_overrides").string(),

@@ -89,6 +89,7 @@ struct ExtractorConfig final : storage::IOConfig
     bool parse_conditionals = false;
     bool use_locations_cache = true;
     bool dump_nbg_graph = false;
+    bool skip_turn_lookup = false;
 
     std::string driving_side_index = "on";
 };

@@ -37,6 +37,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <filesystem>
 #include <iterator>
 #include <memory>
 #include <tuple>
@@ -531,7 +532,7 @@ Updater::LoadAndUpdateEdgeExpandedGraph(std::vector<extractor::EdgeBasedEdge> &e
                                         std::vector<EdgeWeight> &node_weights,
                                         std::uint32_t &connectivity_checksum) const
 {
-    std::vector<EdgeDuration> node_durations(node_weights.size());
+    std::vector<EdgeDuration> node_durations;
     return LoadAndUpdateEdgeExpandedGraph(
         edge_based_edge_list, node_weights, node_durations, connectivity_checksum);
 }
@@ -542,6 +543,12 @@ Updater::LoadAndUpdateEdgeExpandedGraph(std::vector<extractor::EdgeBasedEdge> &e
                                         std::vector<EdgeDuration> &node_durations,
                                         std::uint32_t &connectivity_checksum) const
 {
+    const bool update_turn_penalties = !config.turn_penalty_lookup_paths.empty();
+    if (update_turn_penalties &&
+        !std::filesystem::is_regular_file(config.GetPath(".osrm.turn_penalties_index")))
+        throw util::exception("Turn penalty CSV updates require .osrm.turn_penalties_index; "
+                              "re-extract with turn lookup enabled");
+
     storage::requireMutableDataset(config.base_path);
     const auto &output_base = config.output_path.empty() ? config.base_path : config.output_path;
     if (!config.output_path.empty())
@@ -550,9 +557,6 @@ Updater::LoadAndUpdateEdgeExpandedGraph(std::vector<extractor::EdgeBasedEdge> &e
     TIMER_START(load_edges);
 
     EdgeID number_of_edge_based_nodes = 0;
-    std::vector<util::Coordinate> coordinates;
-    extractor::PackedOSMIDs osm_node_ids;
-
     extractor::files::readEdgeBasedNodeWeightsDurations(
         config.GetPath(".osrm.enw"), node_weights, node_durations);
 
@@ -560,12 +564,9 @@ Updater::LoadAndUpdateEdgeExpandedGraph(std::vector<extractor::EdgeBasedEdge> &e
                                          number_of_edge_based_nodes,
                                          edge_based_edge_list,
                                          connectivity_checksum);
-    extractor::files::readNodes(config.GetPath(".osrm.nbg_nodes"), coordinates, osm_node_ids);
-
     const bool update_conditional_turns =
         !config.GetPath(".osrm.restrictions").empty() && config.valid_now;
     const bool update_edge_weights = !config.segment_speed_lookup_paths.empty();
-    const bool update_turn_penalties = !config.turn_penalty_lookup_paths.empty();
 
     if (!update_edge_weights && !update_turn_penalties && !update_conditional_turns)
     {
@@ -582,6 +583,10 @@ Updater::LoadAndUpdateEdgeExpandedGraph(std::vector<extractor::EdgeBasedEdge> &e
     extractor::ProfileProperties profile_properties;
     std::vector<TurnPenalty> turn_weight_penalties;
     std::vector<TurnPenalty> turn_duration_penalties;
+    std::vector<util::Coordinate> coordinates;
+    extractor::PackedOSMIDs osm_node_ids;
+    if (update_edge_weights || update_turn_penalties)
+        extractor::files::readNodes(config.GetPath(".osrm.nbg_nodes"), coordinates, osm_node_ids);
     if (update_edge_weights || update_turn_penalties || update_conditional_turns)
     {
         tbb::parallel_invoke(
